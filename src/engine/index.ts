@@ -1,0 +1,10 @@
+export { ProceduralCharacter } from './Character';
+export { createCanonicalRig } from './rig/canonical';
+export { CalibratedRig } from './rig/RigAdapter';
+export type { RigAdapter, Limb, LimbChain, Side, CharacterExpressions } from './rig/RigAdapter';
+export { HUMAN_BONES, REQUIRED_BONES, BONE_PARENT, validateHumanoid } from './rig/semantics';
+export type { HumanBoneName } from './rig/semantics';
+export type { MotionAtom, MotionContext, MotionContribution, JointGoal, LimbGoal } from './motion/types';
+export { PRIORITY } from './motion/types';
+export type { Style, MotionParameters } from './motion/parameters';
+export { solveTwoBone, applyTwoBoneIK } from './ik/twoBone';

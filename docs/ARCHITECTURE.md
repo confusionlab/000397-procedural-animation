@@ -1,0 +1,44 @@
+# Atomic: decisions before implementation
+
+## Scope
+
+The prototype prioritizes foundations, walking, and simultaneous gaze/reach/breathing, with continuous walk/run contact mechanics. Sitting, jumping, arbitrary GLB mapping UI, full-body optimization and realistic toe articulation remain extensions, not implemented behaviors.
+
+## Eight design decisions
+
+1. **Atom granularity:** one reusable responsibility (contact, swing trajectory, weight shift, arm swing, breathing), not one controller per joint. Atoms declare regions, priority and outputs. They never write the skeleton.
+2. **Coordination:** gait state, explicit contact events and placement belong to one locomotion controller. Independent leg oscillators cannot guarantee compatible support. Atoms consume the same shared frame context; swing trajectory updates the planned foot target, never skeletal transforms.
+3. **Representation:** hybrid quaternion rest-relative joint deltas, pelvis offsets and task-space limb goals. This preserves expressive FK while allowing reliable contacts.
+4. **Conflicts:** joint offsets compose in stable priority/id order; exclusive joint preferences consume remaining influence from highest priority. Soft task goals select the highest priority tier per limb and normalize weights within that tier in stable atom-id order. Hard tasks are separate authority: no soft priority can replace or average them. Incompatible hard tasks select highest priority, then stable atom id, rather than averaging two contacts. Planted-foot constraints override decorative motion and user leg IK weights. Final two-bone solves enforce reach and flexion limits. Contact diagnostics compare actual feet with coordinator anchors, not potentially competing soft targets.
+5. **Contact and IK/FK:** planted feet are world-space hard constraints; a user weight cannot weaken them. Free hands acquire targets from the current FK endpoint, with a smoothed target and influence. Releasing IK fades the persistent solved target into that frame's generated FK through quaternion interpolation. A coordinated leg-FK atom provides a compatible free-leg posture. Swinging feet progressively regain full constraint authority before touchdown, even if the requested free-leg IK weight is zero. A final ground guard solves any penetrating free ankle back above the flat floor. This avoids changing a limb's mode permanently and avoids snapping into contact at landing.
+6. **Walk/run:** velocity drives stride, cadence, clearance and duty factor continuously. Duty above 0.5 gives double support; below 0.5 permits flight. Each leg samples its duty only on a new cycle so a style/speed change does not silently release or replant a contact halfway through stance.
+7. **Physics:** acceleration limits, weighted segment COM, quasi-static support correction, gravity-informed running arc and damped lean are approximations. This is kinematic character animation, not a force/torque-consistent rigid-body simulation. Gravity influences flight height; mass influences spring response. There is no assertion of dynamic stability.
+8. **Retargeting:** canonical VRM semantic names, measured limb lengths, separate motion root, calibrated bone rest quaternions and world-space swing alignment. VRM 1.0 import uses the official three-vrm normalized rig, then copies canonical deltas onto calibrated normalized bones. This importer is explicitly a visual preview: stature fitting is uniform and different limb ratios do not preserve task-space endpoints. Contact diagnostics remain canonical. A production adapter needs avatar-side limb IK and contact/proportion fitting. Arbitrary GLB sources will need explicit mapping and validation.
+
+## Coordinates and pipeline
+
+Meters, seconds, kilograms, Y-up, local +Z forward, anatomical left = +X. Quaternions throughout. A fixed 1/120-second clock receives intent, integrates velocity, updates gait contacts/placement, evaluates atoms, composes goals, constructs FK from the rest pose, solves contacts and free-limb IK, estimates COM, and snapshots transforms. Rendering interpolates snapshots without mutating simulation state. Frame gaps are capped at 0.25 seconds to avoid a spiral of death; time in excess is intentionally discarded.
+
+The engine uses Three.js math and Object3D transformations but imports no renderer, DOM, UI or animation mixer. It can run headlessly in tests. Each instance owns its state. Atom goal objects and composer vector/quaternion buffers are pooled after warmup; this is not a claim of a completely allocation-free runtime. No recorded poses, clips, random noise or ML are used.
+
+## Mathematical models
+
+- Velocity: vector acceleration limited toward intent, exponential response for orientation.
+- Stride: leg-length-scaled speed/energy mapping; cadence = speed / (2 × step travel). A reach-driven lower bound considers speed, duty and current trailing contacts. This can override an infeasibly low cadence request. Step endpoints predict root displacement under the current acceleration command and continue replanning until late swing, then settle before contact. Landing offsets clamp relative to the predicted touchdown root, never relative to the earlier lift-off root.
+- Pelvis support anticipates the incoming leg's geometry at predicted touchdown, then uses current support reach and rate-limited upward recovery. A persistent horizontal pelvis offset projects toward the support legs' reach disks before vertical reach correction; it decays back toward intent as reach permits. Late landing replanning is bounded by the current root's shrinking reach cone. Hard reach correction remains authoritative; smoothing must never hide an unreachable planted foot.
+- Swing: smooth quintic horizontal interpolation plus a sine-squared clearance arc; contact endpoints remain exact world anchors. The shared phase clock respects a minimum active swing duration of `0.16 * sqrt(legLength / 0.86)` seconds, so sudden reach-driven cadence increases cannot compress an already airborne leg into an implausibly fast trajectory. This changes trajectory timing, not the final pose through cosmetic smoothing.
+- IK: analytical law of cosines with projected pole vector and deterministic singular fallback; distance clamps enforce flexion bounds and avoid hyperextension. Solve calibrated rest-axis world rotations, convert to parent-local quaternions, then blend per limb.
+- Balance: weighted segment centers, horizontal support interval/capsule and motion-aware lean. No support exists during flight. This diagnostic must not be interpreted as a proven stability criterion.
+- Secondary motion: semi-implicit spring-damper at the fixed step; configurable mass, stiffness and damping.
+
+## Extension seams
+
+RigAdapter encapsulates semantic bones and rest calibration; MotionAtom contributes without mutating the rig; behavior controllers own contact state; intent/style mapping never touches bones; the composer owns conflict resolution. Future seating needs a seat-contact planner, jumping needs a vertical root/contact controller, and carrying adds persistent hand goals using the existing limb transitions. Finger chains, jaw, eyes and expression hooks are separate from locomotion.
+
+## Standards
+
+- VRM 1.0 humanoid: https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/humanoid.md
+- three-vrm normalized humanoids: https://pixiv.github.io/three-vrm/docs/classes/three-vrm.VRMHumanoid.html
+- Three.js: https://threejs.org/docs/
+
+Further implementation details, verification commands and known limitations are in the README.

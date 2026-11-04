@@ -85,7 +85,7 @@ export class HumanSkin {
       source.position.copy(point).sub(positions.get(parentName) ?? new Vector3());
     }
     canonical.updateWorld();
-    return new CalibratedRig(canonical.motionRoot, canonical.bones);
+    return new CalibratedRig(canonical.motionRoot, canonical.bones, {heel: -0.0541, toe: 0.2156, sole: 0.0961});
   }
   update(source: RigAdapter): void {
     this.root.position.copy(source.motionRoot.position); this.root.quaternion.copy(source.motionRoot.quaternion);

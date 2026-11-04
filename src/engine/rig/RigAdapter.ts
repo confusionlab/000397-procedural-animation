@@ -16,7 +16,9 @@ export interface LimbChain {
   maxFlexion: number;
 }
 
+export interface FootGeometry { heel: number; toe: number; sole: number; }
 export interface RigAdapter {
+  readonly footGeometry?: FootGeometry;
   readonly motionRoot: Group;
   readonly bones: Partial<Record<HumanBoneName, Object3D>>;
   readonly rest: Map<HumanBoneName, RestTransform>;
@@ -31,6 +33,7 @@ export interface RigAdapter {
 }
 
 export class CalibratedRig implements RigAdapter {
+  readonly footGeometry: FootGeometry;
   readonly rest = new Map<HumanBoneName, RestTransform>();
   readonly chains: Record<Limb, LimbChain>;
   readonly hipHeight: number;
@@ -38,7 +41,7 @@ export class CalibratedRig implements RigAdapter {
   readonly hipWidth: number;
   readonly ankleHeight: number;
 
-  constructor(readonly motionRoot: Group, readonly bones: Partial<Record<HumanBoneName, Object3D>>) {
+  constructor(readonly motionRoot: Group, readonly bones: Partial<Record<HumanBoneName, Object3D>>, footGeometry?: FootGeometry) {
     const errors = validateHumanoid(bones);
     if (errors.length) throw new Error(`Invalid humanoid: ${errors.join('; ')}`);
     motionRoot.updateWorldMatrix(true, true);
@@ -65,6 +68,7 @@ export class CalibratedRig implements RigAdapter {
     const feet = this.bone('leftFoot').getWorldPosition(new Vector3());
     this.hipHeight = hips.y - motionRoot.getWorldPosition(new Vector3()).y;
     this.ankleHeight = Math.max(0.03, feet.y - motionRoot.getWorldPosition(new Vector3()).y);
+    this.footGeometry = footGeometry ?? {heel: -0.065 * this.ankleHeight / 0.085, toe: 0.175 * this.ankleHeight / 0.085, sole: this.ankleHeight};
     this.hipWidth = this.bone('leftUpperLeg').getWorldPosition(new Vector3()).distanceTo(this.bone('rightUpperLeg').getWorldPosition(new Vector3()));
   }
 

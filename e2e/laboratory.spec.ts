@@ -15,7 +15,7 @@ test('renders a real humanoid and advances a finite procedural pose without brow
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Movement from first principles.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Movement from coordinated rules.' })).toBeVisible();
   await expect(page.getByTestId('scene-canvas')).toBeVisible();
   await expect(page.getByTestId('status')).toContainText('All systems ready');
   await expect.poll(() => page.evaluate(() => window.__ATOMIC__?.diagnostics().ticks ?? 0)).toBeGreaterThan(30);

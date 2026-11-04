@@ -163,7 +163,16 @@ export class ProceduralCharacter {
       const maxHeight = Math.sqrt(Math.max(0.005, maxLength * maxLength - horizontalSq));
       correction = Math.min(correction, maxHeight - (this.scratch.y - goal.position.y));
     }
-    if (correction < 0) {
+    // Soft swing recovery must not compress a planted knee beyond its limit.
+    for(const limb of ['leftFoot','rightFoot'] as const) {
+      const goal=this.composer.limbs.get(limb);if(!goal?.hard)continue;
+      const chain=this.rig.chains[limb];chain.upper.getWorldPosition(this.scratch);
+      const horizontalSq=(this.scratch.x-goal.position.x)**2+(this.scratch.z-goal.position.z)**2;
+      const minReachSq=chain.upperLength**2+chain.lowerLength**2+2*chain.upperLength*chain.lowerLength*Math.cos(chain.maxFlexion);
+      const minVertical=Math.sqrt(Math.max(0,minReachSq-horizontalSq));
+      correction=Math.max(correction,goal.position.y+minVertical+0.001-this.scratch.y);
+    }
+    if (Math.abs(correction) > 1e-10) {
       this.reachHeightOffset += correction;
       this.rig.bone('hips').position.y += correction;
       this.rig.updateWorld();
@@ -177,7 +186,7 @@ export class ProceduralCharacter {
     let desiredWeight = goal ? (goal.hard ? 1 : clamp(goal.weight, 0, 1) * state.requested) : 0;
     if (goal && isLeg && !goal.hard && goal.priority === 40) {
       const foot = this.gait.feet[limb === 'leftFoot' ? 'left' : 'right'];
-      const landingInfluence = smoothstep((foot.swing - 0.45) / 0.4);
+      const landingInfluence = smoothstep((foot.swing - 0.25) / 0.4);
       desiredWeight = Math.max(desiredWeight, landingInfluence);
       state.influence = Math.max(state.influence, landingInfluence);
     }
@@ -206,7 +215,7 @@ export class ProceduralCharacter {
         this.contactError = Math.max(this.contactError, this.scratch.distanceTo(anchor));
       }
     } else { state.error = 0; state.flexion = 0; }
-    if (isLeg) {
+    if (isLeg && !goal?.hard) {
       chain.end.getWorldPosition(this.scratch);
       if (this.scratch.y < this.rig.ankleHeight - 1e-6) {
         this.scratch.y = this.rig.ankleHeight;

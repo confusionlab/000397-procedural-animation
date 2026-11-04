@@ -1,0 +1,338 @@
+{
+  "baselineCommit": "bb1033b87250e74b2127d4add8bca3a40d4f7fef",
+  "limits": {
+    "angleDegrees": 10,
+    "endpointMeters": 0.05,
+    "pelvisMeters": 0.03,
+    "cadenceRelative": 0.1,
+    "dutyAbsolute": 0.05,
+    "velocityAbsolute": 0.2,
+    "velocityRelative": 0.25
+  },
+  "score": "Equal-weight average of pass percentages for legs, feet, arms, torso, head, pelvis, timing and endpoint velocities. Not a probability or literal motion identity.",
+  "alignment": "Same human mesh, fixed stride phase, linear travel removed while preserving root sway. Cadence compared at equal travel speed; no time warping or per-joint phase fitting.",
+  "calibration": "Four-harmonic analytic phase functions fitted to CMU35/01 1.20–2.32s and CMU35/17 0.283333–1.033333s. Contacts, swing boundary correction and IK remain generated.",
+  "extraIntervals": "Walk 0.083333–1.203333s; jog 1.033333–1.370833s (55/120 phases, partial next cycle). Same performer, not independent subjects.",
+  "results": {
+    "walk": {
+      "match": 97.04920977011494,
+      "regions": {
+        "legs": {
+          "match": 91.875,
+          "meanDegrees": 4.528793925186435,
+          "meanCentimeters": 0,
+          "checks": 480
+        },
+        "feet": {
+          "match": 90.625,
+          "meanDegrees": 2.905853460141999,
+          "meanCentimeters": 3.4207501315018694,
+          "checks": 480
+        },
+        "arms": {
+          "match": 100,
+          "meanDegrees": 0.7958151195297469,
+          "meanCentimeters": 0.3837791277480463,
+          "checks": 720
+        },
+        "torso": {
+          "match": 100,
+          "meanDegrees": 0.6845174875370694,
+          "meanCentimeters": 0,
+          "checks": 360
+        },
+        "head": {
+          "match": 100,
+          "meanDegrees": 1.5026401811101064,
+          "meanCentimeters": 0.7130664307628037,
+          "checks": 240
+        },
+        "pelvis": {
+          "match": 100,
+          "meanDegrees": 0.4456952887098436,
+          "meanCentimeters": 0.18107406002808712,
+          "checks": 240
+        }
+      },
+      "timing": {
+        "match": 99.58333333333333,
+        "frequencyError": 0.07173294281403364,
+        "contactMatch": 98.75,
+        "expectedFrequency": 0.8080750555000374
+      },
+      "flow": {
+        "match": 94.3103448275862,
+        "meanVelocityError": 0.18371538681334082,
+        "checks": 580
+      },
+      "baseline": {
+        "match": 56.50472940613027,
+        "regions": {
+          "legs": {
+            "match": 63.333333333333336,
+            "meanDegrees": 8.512714971157763,
+            "meanCentimeters": 0,
+            "checks": 480
+          },
+          "feet": {
+            "match": 23.958333333333332,
+            "meanDegrees": 17.083453010498953,
+            "meanCentimeters": 11.723135120737853,
+            "checks": 480
+          },
+          "arms": {
+            "match": 28.47222222222222,
+            "meanDegrees": 11.353649876056824,
+            "meanCentimeters": 10.19129834649394,
+            "checks": 720
+          },
+          "torso": {
+            "match": 94.44444444444444,
+            "meanDegrees": 4.938510458025114,
+            "meanCentimeters": 0,
+            "checks": 360
+          },
+          "head": {
+            "match": 74.58333333333333,
+            "meanDegrees": 10.19859142388597,
+            "meanCentimeters": 3.128943619147399,
+            "checks": 240
+          },
+          "pelvis": {
+            "match": 49.166666666666664,
+            "meanDegrees": 7.938789677878978,
+            "meanCentimeters": 4.000969620674498,
+            "checks": 240
+          }
+        },
+        "timing": {
+          "match": 66.52777777777779,
+          "frequencyError": 0.22548643395863777,
+          "contactMatch": 99.58333333333333,
+          "expectedFrequency": 0.8080750555000374
+        },
+        "flow": {
+          "match": 51.55172413793103,
+          "meanVelocityError": 0.4524969716390316,
+          "checks": 580
+        }
+      },
+      "heldOut": {
+        "match": 94.9730603448276,
+        "regions": {
+          "legs": {
+            "match": 94.79166666666667,
+            "meanDegrees": 5.064028704454852,
+            "meanCentimeters": 0,
+            "checks": 480
+          },
+          "feet": {
+            "match": 77.29166666666667,
+            "meanDegrees": 5.392653434182368,
+            "meanCentimeters": 4.044363015499702,
+            "checks": 480
+          },
+          "arms": {
+            "match": 100,
+            "meanDegrees": 2.280113461301613,
+            "meanCentimeters": 1.8722360263971838,
+            "checks": 720
+          },
+          "torso": {
+            "match": 100,
+            "meanDegrees": 2.279190434402722,
+            "meanCentimeters": 0,
+            "checks": 360
+          },
+          "head": {
+            "match": 97.08333333333333,
+            "meanDegrees": 7.6972168482171535,
+            "meanCentimeters": 2.3311015896462295,
+            "checks": 240
+          },
+          "pelvis": {
+            "match": 100,
+            "meanDegrees": 2.0932172707942067,
+            "meanCentimeters": 0.5542865129032928,
+            "checks": 240
+          }
+        },
+        "timing": {
+          "match": 99.58333333333333,
+          "frequencyError": 0.04801851834774973,
+          "contactMatch": 98.75,
+          "expectedFrequency": 0.8263600710138428
+        },
+        "flow": {
+          "match": 91.03448275862068,
+          "meanVelocityError": 0.2130416189792094,
+          "checks": 580
+        },
+        "phases": 120,
+        "fullCycle": true
+      },
+      "referenceStride": 1.4850105715210316,
+      "frequency": 0.8660406572456687
+    },
+    "run": {
+      "match": 99.21246408045977,
+      "regions": {
+        "legs": {
+          "match": 100,
+          "meanDegrees": 2.440631404363255,
+          "meanCentimeters": 0,
+          "checks": 480
+        },
+        "feet": {
+          "match": 96.45833333333333,
+          "meanDegrees": 3.4268091135875633,
+          "meanCentimeters": 2.2613829489303323,
+          "checks": 480
+        },
+        "arms": {
+          "match": 100,
+          "meanDegrees": 1.1303224506394633,
+          "meanCentimeters": 0.5359899519540717,
+          "checks": 720
+        },
+        "torso": {
+          "match": 100,
+          "meanDegrees": 0.9747450325141201,
+          "meanCentimeters": 0,
+          "checks": 360
+        },
+        "head": {
+          "match": 100,
+          "meanDegrees": 2.54980469557961,
+          "meanCentimeters": 0.9551883159129578,
+          "checks": 240
+        },
+        "pelvis": {
+          "match": 100,
+          "meanDegrees": 0.9550750850519467,
+          "meanCentimeters": 0.1811022746250933,
+          "checks": 240
+        }
+      },
+      "timing": {
+        "match": 100,
+        "frequencyError": 0.01632956350667747,
+        "contactMatch": 100,
+        "expectedFrequency": 1.39874576152527
+      },
+      "flow": {
+        "match": 97.24137931034483,
+        "meanVelocityError": 0.21048347126183542,
+        "checks": 580
+      },
+      "baseline": {
+        "match": 39.92007902298851,
+        "regions": {
+          "legs": {
+            "match": 39.166666666666664,
+            "meanDegrees": 11.748465935208369,
+            "meanCentimeters": 0,
+            "checks": 480
+          },
+          "feet": {
+            "match": 11.041666666666666,
+            "meanDegrees": 39.39766218113736,
+            "meanCentimeters": 14.940882684833603,
+            "checks": 480
+          },
+          "arms": {
+            "match": 18.75,
+            "meanDegrees": 14.549497873639277,
+            "meanCentimeters": 12.296698769614874,
+            "checks": 720
+          },
+          "torso": {
+            "match": 50.55555555555556,
+            "meanDegrees": 10.730547803566985,
+            "meanCentimeters": 0,
+            "checks": 360
+          },
+          "head": {
+            "match": 8.333333333333334,
+            "meanDegrees": 16.67356440436822,
+            "meanCentimeters": 8.299053640464232,
+            "checks": 240
+          },
+          "pelvis": {
+            "match": 64.58333333333333,
+            "meanDegrees": 6.5140558117976335,
+            "meanCentimeters": 4.225628058505582,
+            "checks": 240
+          }
+        },
+        "timing": {
+          "match": 99.86111111111113,
+          "frequencyError": 0.04926401509337419,
+          "contactMatch": 99.58333333333333,
+          "expectedFrequency": 1.39874576152527
+        },
+        "flow": {
+          "match": 27.06896551724138,
+          "meanVelocityError": 0.8433608328494581,
+          "checks": 580
+        }
+      },
+      "heldOut": {
+        "match": 90.25735294117646,
+        "regions": {
+          "legs": {
+            "match": 100,
+            "meanDegrees": 4.901983415843602,
+            "meanCentimeters": 0,
+            "checks": 220
+          },
+          "feet": {
+            "match": 60.45454545454545,
+            "meanDegrees": 4.624026500003849,
+            "meanCentimeters": 5.772819163970415,
+            "checks": 220
+          },
+          "arms": {
+            "match": 100,
+            "meanDegrees": 3.6624009843788095,
+            "meanCentimeters": 3.2967812318782252,
+            "checks": 330
+          },
+          "torso": {
+            "match": 100,
+            "meanDegrees": 3.3375029879570715,
+            "meanCentimeters": 0,
+            "checks": 165
+          },
+          "head": {
+            "match": 100,
+            "meanDegrees": 3.3438258731834756,
+            "meanCentimeters": 3.7463402624338187,
+            "checks": 110
+          },
+          "pelvis": {
+            "match": 74.54545454545455,
+            "meanDegrees": 4.374229051858804,
+            "meanCentimeters": 2.633879292108446,
+            "checks": 110
+          }
+        },
+        "timing": {
+          "match": 100,
+          "frequencyError": 0.015076601178771964,
+          "contactMatch": 100,
+          "expectedFrequency": 1.3969663584289418
+        },
+        "flow": {
+          "match": 87.05882352941177,
+          "meanVelocityError": 0.3935914450271363,
+          "checks": 255
+        },
+        "phases": 55,
+        "fullCycle": false
+      },
+      "referenceStride": 2.4307490993162695,
+      "frequency": 1.3759048537827472
+    }
+  }
+}

@@ -77,7 +77,7 @@ export class DemoControls {
         </header>
         <div class="lab-workspace">
           <main class="stage-column" id="main-content">
-            <div class="stage-heading"><div><p class="eyebrow">THE HUMAN, DECONSTRUCTED</p><h1>Movement from <em>first principles.</em></h1></div><span class="experiment-id">EXPERIMENT <b>001</b></span></div>
+            <div class="stage-heading"><div><p class="eyebrow">THE HUMAN, DECONSTRUCTED</p><h1>Movement from <em>coordinated rules.</em></h1></div><span class="experiment-id">EXPERIMENT <b>001</b></span></div>
             <section class="scene" aria-label="Interactive procedural character scene">
               <div class="viewport" data-testid="viewport" role="img" aria-label="Live 3D procedural mannequin. Drag to orbit, scroll to zoom, and drag visible hand targets to reach."></div>
               <div class="scene-top"><span class="scene-label"><i></i> LIVE SIMULATION</span><span class="scene-coordinate">Y-UP <span> / </span> METERS</span></div>
@@ -95,7 +95,7 @@ export class DemoControls {
               <div class="transport-top"><div class="playback-buttons"><button type="button" class="play-button" data-action="pause" aria-label="Pause simulation" aria-pressed="false">${icon('pause')}</button><button type="button" class="icon-button" data-action="step" aria-label="Step simulation one fixed frame" title="Step one frame (.)">${icon('step')}</button><button type="button" class="icon-button" data-action="reset" aria-label="Reset simulation" title="Reset simulation">${icon('reset')}</button></div><div class="transport-state"><i></i><span data-readout="playback">RUNNING</span></div><div class="timecode"><b data-readout="elapsed">00:00.00</b><span><span data-readout="frames">000000</span> FRAMES</span></div></div>
               <div class="timeline" role="group" aria-label="Live gait cycle and foot contact phases"><div class="timeline-ruler"><span>GAIT CYCLE</span><span>0.00</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1.00</span></div><div class="foot-track"><span class="foot-label">L FOOT</span><div class="phase-track" data-track="left"><span class="stance-band"></span><span class="phase-cursor"></span></div><output data-readout="left-contact">STANCE</output></div><div class="foot-track"><span class="foot-label">R FOOT</span><div class="phase-track" data-track="right"><span class="stance-band"></span><span class="phase-cursor"></span></div><output data-readout="right-contact">STANCE</output></div><div class="timeline-legend"><span><i></i> GROUND CONTACT</span><span><i></i> SWING</span><span class="keyboard-hint"><kbd>SPACE</kbd> pause <kbd>.</kbd> step</span></div></div>
             </section>
-            <footer class="stage-footer"><span>NO KEYFRAMES. NO CLIPS. <b>JUST RULES.</b></span><span>120 Hz FIXED SIMULATION</span></footer>
+            <footer class="stage-footer"><span>CALIBRATED GAIT. <b>LIVE CONTACTS + IK.</b></span><span>120 Hz FIXED SIMULATION</span></footer>
           </main>
           <aside class="control-panel" id="lab-controls" aria-label="Character configuration">
             <div class="panel-heading"><div><p class="eyebrow">CONTROL ROOM</p><h2>Shape the motion<span>.</span></h2></div><span class="panel-number">/ 01</span></div>

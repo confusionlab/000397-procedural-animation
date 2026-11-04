@@ -16,14 +16,14 @@ export interface GaitParameters { frequency: number; duty: number; clearance: nu
 
 export function mapGait(speed: number, legLength: number, style: Style, parameters: MotionParameters): GaitParameters {
   const run = smoothstep((speed / Math.sqrt(parameters.gravity * legLength) - 0.55) / 0.45);
-  const stepLength = clamp((0.32 + speed * 0.34) * legLength * parameters.stride * mix(0.85, 1.12, style.energy), 0.1, legLength * 0.9);
+  const stepLength = clamp((0.42 + speed * 0.32) * legLength * parameters.stride * mix(0.85, 1.12, style.energy), 0.1, legLength * 0.9);
   // Running uses a short stance and long recovery/flight, not a sped-up walk.
   const runDuty = clamp(0.24 - Math.max(0, speed - 2.2) * 0.02, 0.18, 0.24);
   const walkDuty = clamp(0.64 - speed / (30 * Math.sqrt(legLength / 0.86)), 0.56, 0.64);
   const duty = mix(walkDuty, runDuty, run);
   const walkFrequency = clamp(speed / (stepLength * 2), 0.45, 2.7) * parameters.cadence;
-  const runFrequency = (1.13 + speed * 0.065) * Math.sqrt(0.86 / legLength) * parameters.cadence / Math.sqrt(parameters.stride);
-  const frequency = Math.max(mix(walkFrequency, runFrequency, run), speed * duty / (legLength * 0.82));
+  const runFrequency = (1.17 + speed * 0.067) * Math.sqrt(0.86 / legLength) * parameters.cadence / Math.sqrt(parameters.stride);
+  const frequency = Math.max(mix(walkFrequency, runFrequency, run), speed * duty / (legLength * 0.96));
   return {
     frequency, duty, stepLength, run,
     clearance: legLength * (0.105 + run * 0.15 + style.energy * 0.025) * mix(0.8, 1.3, style.exaggeration),

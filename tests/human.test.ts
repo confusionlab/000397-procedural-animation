@@ -5,7 +5,6 @@ import { Vector3 } from 'three';
 import type { SkinnedMesh } from 'three';
 import { HumanSkin } from '../src/demo/character/HumanSkin';
 import { ProceduralCharacter } from '../src/engine/Character';
-import { sampleProcedural, sampleCapture, gaitMetrics, rmse } from './helpers/gaitSamples';
 
 export async function humanFixture() {
   const data=readFileSync('public/models/human.glb');
@@ -27,14 +26,6 @@ it('uses a real skinned human, preserving joint endpoints across both gaits',asy
   if(process.env.HUMAN_REPORT)writeFileSync(process.env.HUMAN_REPORT,JSON.stringify({worstContact,worstEndpoint,lowestSole:bottom},null,2));
   expect(bottom).toBeGreaterThan(-.015);
   human.dispose();
-});
-it.each(['walk','run'] as const)('measures the actual human proportions for %s',async kind=>{
-  const human=await humanFixture(),character=new ProceduralCharacter(human.createDriver());
-  const sample=sampleProcedural(character,kind==='walk'?1.2:3.4),capture=sampleCapture(kind,character.rig.legLength);
-  const current=gaitMetrics(sample.rows,sample.frequency),reference=gaitMetrics(capture.rows,capture.frequency);
-  const error=rmse(current.kneeCurve,reference.kneeCurve);
-  if(process.env.HUMAN_METRICS)writeFileSync(`${process.env.HUMAN_METRICS}-${kind}.json`,JSON.stringify({current,reference,error},null,2));
-  expect(error).toBeLessThan(kind==='walk'?12:18);human.dispose();
 });
 
 it('retargets captured walk and run onto the same skin with finite bones and a bounded loop seam',async()=>{

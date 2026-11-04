@@ -35,7 +35,7 @@ const ui = new DemoControls(character, {
 
 try {
   laboratory = new Laboratory(character, ui, human);
-  ui.setMessage('All systems ready · procedural generation only');
+  ui.setMessage('All systems ready · calibrated procedural gait');
   let previous = performance.now();
   const render = (now: number): void => {
     const dt = Math.min((now - previous) / 1000, 0.25);

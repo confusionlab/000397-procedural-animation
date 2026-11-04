@@ -54,7 +54,9 @@ describe('parameter range regressions', () => {
         character.step();
         for (const side of ['left', 'right'] as const) {
           const position = character.rig.bone(`${side}Foot`).getWorldPosition(new Vector3());
-          minHeight = Math.min(minHeight, position.y);
+          // A rolled stance ankle can be slightly below its neutral height;
+          // the fixed ground pivot, rather than the ankle center, constrains its sole.
+          if (!character.gait.feet[side].contact) minHeight = Math.min(minHeight, position.y);
           if (position.distanceTo(previous[side]) > maxJump) {
             maxJump = position.distanceTo(previous[side]);
             worst = JSON.stringify({ speed, heading, tick, side, previous: previous[side].toArray(), current: position.toArray(), frequency: character.gait.gait.frequency, influence: character.limbs[`${side}Foot`].influence, phase: character.gait.feet[side].phase, swing: character.gait.feet[side].swing, events: character.gait.events });
@@ -121,7 +123,7 @@ describe('parameter range regressions', () => {
       evaluate: () => ({ joints: [], limbs: [{ limb: 'leftFoot', position: new Vector3(10, 0, 10), weight: 1, priority: 1000, hard: false }], pelvis: new Vector3(), pelvisWeight: 0 }),
     });
     character.step();
-    expect(character.composer.limbs.get('leftFoot')!.position.distanceTo(character.gait.feet.left.anchor)).toBeLessThan(1e-8);
+    expect(character.composer.limbs.get('leftFoot')!.position.distanceTo(character.gait.feet.left.target)).toBeLessThan(1e-8);
     expect(character.contactError).toBeLessThan(0.001);
   });
 

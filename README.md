@@ -1,6 +1,6 @@
 # ATOMIC — Procedural Human Motion Laboratory
 
-A working TypeScript / Three.js laboratory where locomotion, gaze, breathing and reaching emerge from small procedural rules. **The character is generated procedurally: no prerecorded poses or clip playback drive it.** An optional CMU motion-capture reference uses the same human mesh for walking and running. No backend or ML.
+A TypeScript / Three.js laboratory with a **mocap-calibrated procedural gait**: compact analytic phase functions, live foot placement, non-sliding contacts, reach constraints and IK. The character does not load or play BVH clips. The periodic movement style is fitted offline from CMU data; it is not claimed to emerge from physics alone. An independent captured actor uses the same human mesh for comparison. No backend or ML.
 
 ## Run locally
 
@@ -112,7 +112,7 @@ Click **Compare real walk / run** in the viewport. Both figures use the same [Qu
 
 The reference is retargeted and synchronized to the procedural stride phase. Its root travel is removed, and it is retimed; it is not playing at its original speed. The reference switches discretely between two captured cycles, while the procedural character continuously blends its gait rules. At idle the captured actor holds its last phase. Fingers use the same relaxed display pose because CMU does not record them.
 
-Running uses its own cadence, shorter ground contact, longer recovery/flight, deeper recovery clearance and bent-elbow arm motion. Faster movement reduces duty factor; stride, landing placement and reach constraints remain coordinated. Walking retains double support, late toe-off, load transfer and delayed final extension. No capture poses or animation mixers drive the procedural engine.
+Running uses its own cadence, shorter ground contact, longer recovery/flight, deeper recovery clearance and bent-elbow arm motion. Faster movement reduces duty factor; stride, landing placement and reach constraints remain coordinated. Walking retains double support, late toe-off, load transfer and delayed final extension. No capture clips or animation mixers run inside the procedural engine. Its continuous gait functions are calibrated from capture; foot placement and contact correction remain responsive to live commands.
 
 [Current comparison and iteration report](docs/LOCOMOTION-ITERATION.md) · [Measured curves](docs/locomotion-comparison.json) · [Capture provenance](public/reference/README.md)
 
@@ -122,3 +122,14 @@ npm run check
 ```
 
 The earlier [walk-only report](docs/WALK-ITERATION.md) and [results](docs/walk-comparison.json) describe the previous commit and remain as iteration history.
+
+## Whole-body matching
+
+The current [whole-body report](docs/WHOLE-BODY-MATCH.md) replaces knee-only error as the primary quality check. It evaluates eight equally weighted regions: legs, feet, arms, torso, head, pelvis, timing and motion flow. Match means checks pass fixed limits: 10° directions/orientations, 5 cm endpoints, 3 cm pelvis path, cadence within 10%, and endpoint velocity within 0.20 m/s + 25% of reference speed. It does not mean literal motion identity.
+
+```sh
+WHOLE_BODY_REPORT=docs/whole-body-comparison.json npx vitest run tests/whole-body.test.ts
+npm run check
+```
+
+Use **http://127.0.0.1:5173/** for this checkout if another local server is bound to IPv6 localhost. The original workspace can retain its separate development state.

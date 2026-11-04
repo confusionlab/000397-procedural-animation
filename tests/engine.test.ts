@@ -362,8 +362,7 @@ describe('world-locked locomotion contacts', () => {
             maxError = Math.max(maxError, error);
             if (previous[side].contact && !landed) maxAnchorDrift = Math.max(maxAnchorDrift, foot.anchor.distanceTo(previous[side].anchor));
             // A fixed ground pivot permits ankle motion during heel/toe roll.
-            const rotation = foot.orientation.clone().premultiply(foot.landingOrientation.clone().invert());
-            const pivot = new Vector3(0, -character.rig.ankleHeight, (rotation.x > 0 ? 0.175 : -0.065) * character.rig.ankleHeight / 0.085);
+            const pivot = foot.pivot.clone();
             const ground = pivot.clone().applyQuaternion(foot.orientation).add(foot.target);
             const expectedGround = pivot.applyQuaternion(foot.landingOrientation).add(foot.anchor);
             expectVector(ground, expectedGround);

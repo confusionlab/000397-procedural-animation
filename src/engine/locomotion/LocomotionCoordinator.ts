@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { RigAdapter, Side } from '../rig/RigAdapter';
 import { angleDelta, clamp, damp, UP } from '../math/scalar';
+import { gaitAnchor } from '../motion/profiles';
 import { mapGait } from '../motion/parameters';
 import type { GaitParameters, MotionParameters, Style } from '../motion/parameters';
 
@@ -8,7 +9,7 @@ export interface FootState {
   side: Side; contact: boolean; phase: number; swing: number; duty: number;
   anchor: Vector3; start: Vector3; landing: Vector3; target: Vector3;
   orientation: Quaternion; startOrientation: Quaternion; landingOrientation: Quaternion;
-  cycle: number; contactAge: number;
+  cycle: number; contactAge: number; pivot: Vector3; swingRun: number; swingActivity: number;
 }
 export interface ContactEvent { side: Side; type: 'lift' | 'land'; time: number; }
 
@@ -42,7 +43,7 @@ export class LocomotionCoordinator {
         side, contact: true, phase, swing: 0, duty: 0.64,
         anchor, start: anchor.clone(), landing: anchor.clone(), target: anchor.clone(),
         orientation: new Quaternion(), startOrientation: new Quaternion(), landingOrientation: new Quaternion(),
-        cycle: -1, contactAge: 0,
+        cycle: -1, contactAge: 0, pivot: new Vector3(), swingRun: 0, swingActivity: 0,
       };
     };
     this.feet = { left: foot('left', 0), right: foot('right', 0.5) };
@@ -72,7 +73,7 @@ export class LocomotionCoordinator {
     this.gait.stepLength = nextGait.stepLength;
     this.gait.clearance = nextGait.clearance;
     this.gait.run = nextGait.run;
-    this.gait.activity = nextGait.activity;
+    this.gait.activity = damp(this.gait.activity, nextGait.activity, 12, dt);
     const wasMoving = this.moving;
     this.moving = speed > 1e-5 || this.desiredSpeed > 1e-5;
     if (this.moving && !wasMoving) {
@@ -85,9 +86,9 @@ export class LocomotionCoordinator {
         if (!foot.contact) continue;
         const phase = (this.phase + (side === 'left' ? 0 : 0.5)) % 1;
         if (phase >= foot.duty) continue;
-        this.offset.set((side === 'left' ? 1 : -1) * this.rig.hipWidth * 0.5, 0, 0).applyQuaternion(this.rotation).add(this.position).sub(foot.anchor);
+        this.offset.set((side === 'left' ? 1 : -1) * this.rig.hipWidth * 0.5, 0, 0).applyQuaternion(this.rotation).add(this.position).sub(foot.target);
         const trailing = this.offset.dot(this.velocity) / Math.max(speed, 1e-8);
-        const remaining = Math.max(0.015 * this.rig.legLength / 0.86, this.rig.legLength * 0.52 - trailing);
+        const remaining = Math.max(0.015 * this.rig.legLength / 0.86, this.rig.legLength * 0.62 - trailing);
         if (trailing > 0) this.gait.frequency = Math.max(this.gait.frequency, (foot.duty - phase) * speed / remaining);
       }
     }
@@ -111,6 +112,8 @@ export class LocomotionCoordinator {
     foot.contactAge = foot.contact ? foot.contactAge + dt : 0;
     if (foot.contact && phase >= foot.duty && this.moving) {
       foot.contact = false;
+      foot.swingRun = this.gait.run;
+      foot.swingActivity = Math.max(this.gait.activity, this.desiredSpeed > 0.25 ? 0.4 : 0);
       foot.start.copy(foot.target);
       foot.startOrientation.copy(foot.orientation);
       const swingTime = (1 - foot.duty) / this.gait.frequency;
@@ -156,8 +159,15 @@ export class LocomotionCoordinator {
     if (this.delta.lengthSq() > 1e-10) this.delta.normalize().multiplyScalar(acceleration);
     this.futureRoot.copy(this.position).addScaledVector(this.velocity, swingTime).addScaledVector(this.delta, accelerationTime * (swingTime - accelerationTime * 0.5));
     this.futureVelocity.copy(this.velocity).addScaledVector(this.delta, accelerationTime);
-    this.offset.set((foot.side === 'left' ? 1 : -1) * this.rig.hipWidth * 0.56, 0, 0).applyQuaternion(this.rotation);
-    this.plannedLanding.copy(this.futureRoot).add(this.offset).addScaledVector(this.futureVelocity, stanceTime * (0.48 - this.gait.run * 0.12));
+    const stride = this.futureVelocity.length() / Math.max(0.1, this.gait.frequency * this.rig.legLength);
+    gaitAnchor(foot.side, this.gait.run, foot.duty, stride, this.offset);
+    const lateral = this.offset.x * this.rig.hipWidth / 0.2575;
+    const forward = this.offset.z * this.rig.legLength;
+    this.offset.set(lateral, 0, 0).applyQuaternion(this.rotation);
+    this.plannedLanding.copy(this.futureRoot).add(this.offset);
+    this.delta.copy(this.futureVelocity);
+    if(this.delta.lengthSq()>1e-10) this.plannedLanding.addScaledVector(this.delta.normalize(), forward);
+    void stanceTime;
     this.delta.subVectors(this.plannedLanding, this.futureRoot).sub(this.offset);
     const maxTravel = this.rig.legLength * Math.min(0.48, 0.66 * parameters.stride);
     if (this.delta.length() > maxTravel) this.plannedLanding.copy(this.futureRoot).add(this.offset).add(this.delta.setLength(maxTravel));

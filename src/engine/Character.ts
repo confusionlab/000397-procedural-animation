@@ -1,229 +1,479 @@
-import { Quaternion, Vector3 } from 'three';
-import { createCanonicalRig } from './rig/canonical';
-import { LIMBS } from './rig/RigAdapter';
-import type { Limb, RigAdapter } from './rig/RigAdapter';
-import type { HumanBoneName } from './rig/semantics';
-import { LocomotionCoordinator } from './locomotion/LocomotionCoordinator';
-import { DEFAULT_PARAMETERS, DEFAULT_STYLE } from './motion/parameters';
-import type { MotionParameters, Style } from './motion/parameters';
-import type { MotionAtom, MotionContext } from './motion/types';
-import { createAtoms } from './motion/atoms/library';
-import { Composer } from './motion/composition/Composer';
-import { Interactions } from './motion/behaviors/Interactions';
-import { BalanceModel } from './physics/Balance';
-import { applyTwoBoneIK } from './ik/twoBone';
-import { clamp, damp, smoothstep } from './math/scalar';
+import { Vec3 } from './math/Vec3';
+import { Quat } from './math/Quat';
+import { clamp, clamp01, damp } from './math/scalar';
+import { LIMB_IDS, type EffectorId, type LimbId } from './rig/HumanoidBones';
+import type { HumanoidSkeleton } from './rig/Skeleton';
+import { createMannequinSkeleton } from './rig/Mannequin';
+import { Pose, WorldPose } from './skeleton/Pose';
+import { computeWorldPose } from './skeleton/FK';
+import { JointLimitTable } from './skeleton/JointLimits';
+import { MassModel } from './physics/MassModel';
+import { FlatTerrain, type Terrain } from './physics/Terrain';
+import { capturePoint, convexHullXZ, lipmOmega, signedDistanceToPolygonXZ } from './physics/Support';
+import { contactPointFromAnkle } from './locomotion/FootState';
+import type { RootMotionLimits } from './locomotion/RootMotion';
+import {
+  CharacterState,
+  Intent,
+  defaultLocomotionSettings,
+  defaultPhysicsConfig,
+  type LocomotionSettings,
+  type PhysicsConfig,
+  type Seat,
+} from './state/CharacterState';
+import type { MotionContext } from './state/MotionContext';
+import { createMotionParams, defaultStyle, mapStyle, type MotionParams, type StyleParams } from './motion/parameters/Style';
+import { ContributionBuffer } from './motion/composition/Contribution';
+import { Composer, type AtomEntry } from './motion/composition/Composer';
+import type { MotionAtom } from './motion/atoms/MotionAtom';
+import { LocomotionBehavior } from './motion/behaviors/LocomotionBehavior';
+import { SitBehavior } from './motion/behaviors/SitBehavior';
+import { JumpBehavior } from './motion/behaviors/JumpBehavior';
+import type { Behavior } from './motion/behaviors/Behavior';
+import { createDefaultAtoms } from './motion/atoms/registry';
 
-export interface LimbState {
-  requested: number; influence: number; target: Vector3; acquiring: boolean;
-  error: number; flexion: number; pole: Vector3;
+export interface CharacterOptions {
+  skeleton?: HumanoidSkeleton;
+  seed?: number;
+  position?: Readonly<Vec3>;
+  yaw?: number;
+  /** Fixed simulation step (s). Default 1/120. */
+  fixedDt?: number;
+  terrain?: Terrain;
+  physics?: Partial<PhysicsConfig>;
+  style?: Partial<StyleParams>;
 }
-interface Snapshot { position: Vector3; rotations: Map<HumanBoneName, Quaternion>; hips: Vector3; rotation: Quaternion; }
-const FIXED_STEP = 1 / 120;
 
+export interface CharacterDiagnostics {
+  /** Wall-clock time of the last simulation tick (ms). */
+  tickMs: number;
+  ticks: number;
+  /** Current slip of each planted foot's locked contact (m). */
+  slip: [number, number];
+  /** Max slip observed over the recent window (m). */
+  maxSlip: number;
+  /** Largest slip ever observed since the last reset (m). */
+  peakSlip: number;
+  pelvisDrop: number;
+  ikError: Record<LimbId, number>;
+}
+
+const _v = new Vec3();
+const _c = new Vec3();
+const _q = new Quat();
+const SUPPORT_SCRATCH: Vec3[] = Array.from({ length: 16 }, () => new Vec3());
+
+/**
+ * A procedurally animated humanoid. Level-3 API: commands set intent and
+ * style; the engine resolves behaviors, atoms, composition and constraints.
+ *
+ * Frame pipeline per fixed tick:
+ *  1. intent & style → motion parameters
+ *  2. behaviors (locomotion coordinator, sit, jump): phases, contacts, plans
+ *  3. planner atoms refine shared plans (step placement, foot roll, …)
+ *  4. all atoms evaluate → contribution buffers
+ *  5–7. Composer: claims, cascades, pelvis feasibility, FK, orientation
+ *       goals, limb IK/FK blending, joint limits
+ *  8. physics feedback: COM, support polygon, capture point, slip diagnostics
+ *  9. final pose (render interpolation between the last two ticks)
+ */
 export class ProceduralCharacter {
-  readonly style: Style = { ...DEFAULT_STYLE };
-  readonly parameters: MotionParameters = { ...DEFAULT_PARAMETERS };
-  readonly gait: LocomotionCoordinator;
-  readonly composer = new Composer();
-  readonly balance = new BalanceModel();
-  readonly interactions = new Interactions();
+  readonly skeleton: HumanoidSkeleton;
+  readonly state = new CharacterState();
+  readonly intent = new Intent();
+  readonly style: StyleParams;
+  readonly params: MotionParams = createMotionParams();
+  readonly physics: PhysicsConfig;
+  readonly locomotionSettings: LocomotionSettings = defaultLocomotionSettings();
+  readonly rootLimits: RootMotionLimits = { maxAccel: 2, maxDecel: 3, maxJerk: 12, maxLateralAccel: 3, maxYawRate: 3.5, maxYawAccel: 14 };
+  readonly limits: JointLimitTable;
+  readonly composer: Composer;
+  readonly massModel: MassModel;
+  readonly terrain: Terrain;
   readonly atoms: MotionAtom[];
-  readonly limbs: Record<Limb, LimbState>;
-  readonly gazeTarget = new Vector3(1.5, 1.6, 2.5);
-  gazeEnabled = false;
-  time = 0;
-  ticks = 0;
-  contactError = 0;
+  readonly entries: AtomEntry[];
+  readonly locomotion = new LocomotionBehavior();
+  readonly sitting = new SitBehavior();
+  readonly jumping = new JumpBehavior();
+  readonly behaviors: Behavior[];
+  readonly fixedDt: number;
+  readonly seed: number;
+
+  /** Final pose of the latest tick and of the tick before (for interpolation). */
+  readonly pose: Pose;
+  readonly prevPose: Pose;
+  readonly world: WorldPose;
+  readonly renderPose: Pose;
+  readonly renderWorld: WorldPose;
+  private readonly lastWorld: WorldPose;
   private accumulator = 0;
-  private readonly context: MotionContext;
-  private readonly previous: Snapshot;
-  private readonly current: Snapshot;
-  private readonly scratch = new Vector3();
-  private readonly orientation = new Quaternion();
-  private readonly contactOffset = new Vector3();
-  private readonly correctionVector = new Vector3();
-  private renderApplied = false;
+  /** Interpolation factor between prevPose and pose. */
+  alpha = 1;
+  paused = false;
+  readonly diagnostics: CharacterDiagnostics = {
+    tickMs: 0,
+    ticks: 0,
+    slip: [0, 0],
+    maxSlip: 0,
+    peakSlip: 0,
+    pelvisDrop: 0,
+    ikError: { leftLeg: 0, rightLeg: 0, leftArm: 0, rightArm: 0 },
+  };
+  private slipWindow: number[] = [];
+  private readonly ctx: { -readonly [K in keyof MotionContext]: MotionContext[K] };
+  private readonly prevCom = new Vec3();
+  private readonly prevPelvis = new Vec3();
+  private readonly prevPelvisVel = new Vec3();
 
-  constructor(readonly rig: RigAdapter = createCanonicalRig()) {
-    this.gait = new LocomotionCoordinator(rig, this.style, this.parameters);
-    this.atoms = [...createAtoms(), this.interactions];
-    const limb = (requested: number): LimbState => ({ requested, influence: requested, target: new Vector3(), acquiring: true, error: 0, flexion: 0, pole: new Vector3() });
-    this.limbs = { leftHand: limb(0), rightHand: limb(0), leftFoot: limb(1), rightFoot: limb(1) };
-    this.context = { rig, gait: this.gait, style: this.style, parameters: this.parameters, gaze: null, balanceOffset: this.balance.correction, time: 0 };
-    const snapshot = (): Snapshot => ({ position: new Vector3(), rotations: new Map([...rig.rest.keys()].map(name => [name, new Quaternion()])), hips: new Vector3(), rotation: new Quaternion() });
-    this.previous = snapshot(); this.current = snapshot();
-    for (const atom of this.atoms) atom.initialize(this.context);
-    this.capture(this.current); this.capture(this.previous);
-    this.step();
+  constructor(opts: CharacterOptions = {}) {
+    this.skeleton = opts.skeleton ?? createMannequinSkeleton();
+    this.seed = opts.seed ?? 1;
+    this.fixedDt = opts.fixedDt ?? 1 / 120;
+    this.terrain = opts.terrain ?? new FlatTerrain();
+    this.physics = { ...defaultPhysicsConfig(this.skeleton.proportions.massKg), ...opts.physics };
+    this.style = { ...defaultStyle(), ...opts.style };
+    this.limits = new JointLimitTable(this.skeleton);
+    this.composer = new Composer(this.skeleton, this.limits);
+    this.massModel = new MassModel(this.skeleton);
+    this.pose = new Pose(this.skeleton);
+    this.prevPose = new Pose(this.skeleton);
+    this.renderPose = new Pose(this.skeleton);
+    this.world = new WorldPose(this.skeleton);
+    this.renderWorld = new WorldPose(this.skeleton);
+    this.lastWorld = new WorldPose(this.skeleton);
+    this.behaviors = [this.locomotion, this.sitting, this.jumping];
+    this.atoms = createDefaultAtoms({ sit: this.sitting, jump: this.jumping });
+    this.entries = this.atoms.map((atom) => ({ atom, buffer: new ContributionBuffer(atom.priority) }));
+
+    this.state.root.reset(opts.position ?? Vec3.ZERO, opts.yaw ?? 0);
+    this.pose.rootPosition.copy(this.state.root.position);
+    this.pose.rootYaw = this.state.root.yaw;
+    computeWorldPose(this.pose, this.lastWorld);
+    this.world.copy(this.lastWorld);
+
+    this.ctx = {
+      skeleton: this.skeleton,
+      state: this.state,
+      intent: this.intent,
+      style: this.style,
+      params: this.params,
+      physics: this.physics,
+      locomotionSettings: this.locomotionSettings,
+      rootLimits: this.rootLimits,
+      terrain: this.terrain,
+      limits: this.limits,
+      lastWorld: this.lastWorld,
+      dt: this.fixedDt,
+      time: 0,
+      seed: this.seed,
+    };
+    for (const l of LIMB_IDS) this.composer.limbs[l].setInfluence(this.intent.ikInfluence[l]);
+    for (const b of this.behaviors) b.initialize(this.ctx);
+    for (const a of this.atoms) a.initialize(this.ctx);
+    // Settle into the standing posture before the first rendered frame.
+    for (let i = 0; i < 3; i++) this.step();
+    this.diagnostics.peakSlip = 0;
+    this.prevPose.copy(this.pose);
+    this.renderPose.copy(this.pose);
+    this.renderWorld.copy(this.world);
   }
 
-  setDesiredVelocity(speed: number): void { if (Number.isFinite(speed)) this.gait.desiredSpeed = clamp(speed, 0, 4.5); }
-  setMovementDirection(direction: Vector3 | number): void {
-    if (typeof direction === 'number') { if (Number.isFinite(direction)) this.gait.desiredHeading = direction; }
-    else if (direction.lengthSq() > 1e-8) this.gait.desiredHeading = Math.atan2(direction.x, direction.z);
-  }
-  setStyle(style: Partial<Style>): void {
-    for (const key of Object.keys(style) as (keyof Style)[]) {
-      const value = style[key]; if (value !== undefined && Number.isFinite(value)) this.style[key] = clamp(value, 0, 1);
-    }
-  }
-  lookAt(target: Vector3 | null): void { this.gazeEnabled = target !== null; if (target) this.gazeTarget.copy(target); }
-  setIKWeight(limb: Limb, weight: number): void {
-    if (!Number.isFinite(weight)) return;
-    this.limbs[limb].requested = clamp(weight, 0, 1);
-    if (limb.endsWith('Hand')) {
-      if (weight > 0 && !this.interactions.active[limb]) {
-        this.interactions.targets[limb].set(limb === 'leftHand' ? 0.42 : -0.42, 1.25, 0.4).applyQuaternion(this.gait.rotation).add(this.gait.position);
+  // ---------------------------------------------------------------------------
+  // Simulation
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Advance by real elapsed time; runs as many fixed ticks as needed and
+   * updates the interpolated render pose. Returns the number of ticks run.
+   */
+  update(frameDt: number): number {
+    let n = 0;
+    if (!this.paused) {
+      this.accumulator += Math.min(Math.max(frameDt, 0), 0.25);
+      while (this.accumulator >= this.fixedDt - 1e-9) {
+        this.step();
+        this.accumulator -= this.fixedDt;
+        n++;
       }
-      this.interactions.active[limb] = weight > 0;
+      this.alpha = clamp01(this.accumulator / this.fixedDt);
     }
-  }
-  setIKTarget(limb: Limb, target: Vector3): void { this.interactions.targets[limb].copy(target); this.interactions.active[limb] = true; }
-  setAtomWeight(id: string, weight: number): void { const atom = this.atoms.find(atom => atom.id === id); if (atom && Number.isFinite(weight)) atom.weight = clamp(weight, 0, 1); }
-  setAtomEnabled(id: string, enabled: boolean): void { const atom = this.atoms.find(atom => atom.id === id); if (atom) atom.enabled = enabled; }
-
-  update(dt: number): void {
-    if (!Number.isFinite(dt) || dt <= 0) return;
-    this.restore();
-    this.accumulator += Math.min(dt, 0.25);
-    while (this.accumulator + 1e-10 >= FIXED_STEP) { this.step(); this.accumulator -= FIXED_STEP; }
+    this.updateRenderPose();
+    return n;
   }
 
+  /** Run exactly one fixed simulation tick. */
   step(): void {
-    this.restore();
-    this.copySnapshot(this.current, this.previous);
-    this.time += FIXED_STEP; this.ticks++;
-    this.context.time = this.time;
-    this.context.gaze = this.gazeEnabled ? this.gazeTarget : null;
-    this.gait.update(FIXED_STEP, this.style, this.parameters);
-    this.composer.evaluate(this.atoms, this.context, FIXED_STEP);
-    this.rig.resetPose();
-    this.rig.motionRoot.position.copy(this.gait.position);
-    this.rig.motionRoot.quaternion.copy(this.gait.rotation);
-    this.scratch.copy(this.composer.pelvis).applyQuaternion(this.orientation.copy(this.gait.rotation).invert());
-    this.rig.bone('hips').position.add(this.scratch);
-    for (const [name, rotation] of this.composer.joints) this.rig.bones[name]?.quaternion.multiply(rotation);
-    this.rig.updateWorld();
-    this.enforceContactReach();
-    this.contactError = 0;
-    for (const limb of LIMBS) this.solveLimb(limb);
-    this.rig.updateWorld();
-    this.balance.update(this.rig, this.gait, FIXED_STEP, this.parameters.gravity);
-    this.capture(this.current);
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const dt = this.fixedDt;
+    const ctx = this.ctx;
+    ctx.dt = dt;
+    ctx.time = this.state.time;
+    this.prevPose.copy(this.pose);
+
+    // 1. Intent & style → parameters.
+    mapStyle(this.style, this.params);
+    const r = this.params.responsiveness * this.locomotionSettings.responsiveness;
+    const L = this.skeleton.proportions.legLength / 0.86;
+    this.rootLimits.maxAccel = 2.1 * r * L;
+    this.rootLimits.maxDecel = 3.0 * r * L;
+    this.rootLimits.maxJerk = 14 * r;
+    this.rootLimits.maxLateralAccel = 3.2 * r * L;
+    this.rootLimits.maxYawRate = 3.6 * Math.sqrt(r);
+    this.rootLimits.maxYawAccel = 16 * r;
+    for (const l of LIMB_IDS) this.composer.limbs[l].updateInfluence(this.intent.ikInfluence[l], dt);
+
+    // 2. Behaviors.
+    for (const b of this.behaviors) b.update(ctx, dt);
+
+    // 3. Planning stage (always runs; disabled planners fall back via gain 0).
+    for (const a of this.atoms) if (a.plan) a.plan(ctx, dt);
+
+    // 4. Evaluate atoms.
+    for (const e of this.entries) {
+      e.buffer.clear();
+      if (e.atom.gain > 0) e.atom.evaluate(ctx, dt, e.buffer);
+      else e.atom.activity = 0;
+    }
+
+    // 5–7. Compose & solve.
+    const influence = this.influence;
+    for (const l of LIMB_IDS) influence[l] = this.composer.limbs[l].influence;
+    this.composer.dt = dt;
+    this.composer.compose(this.entries, this.state.root.position, this.state.root.yaw, influence, this.pose, this.world);
+    for (const l of LIMB_IDS) {
+      this.state.ikWeight[l] = this.composer.limbs[l].diagnostics.ikWeight;
+      this.diagnostics.ikError[l] = this.composer.limbs[l].diagnostics.error;
+    }
+    for (const k of Object.keys(this.composer.expressions)) this.state.expressions[k] = this.composer.expressions[k];
+    this.diagnostics.pelvisDrop = this.composer.pelvisDrop;
+
+    // 8. Physics feedback.
+    this.updateBody(dt);
+    this.updateSlip();
+    this.lastWorld.copy(this.world);
+
+    this.state.time += dt;
+    this.state.tick++;
+    this.diagnostics.ticks++;
+    if (t0) this.diagnostics.tickMs = performance.now() - t0;
   }
 
-  interpolate(): void {
-    const alpha = clamp(this.accumulator / FIXED_STEP, 0, 1);
-    this.rig.motionRoot.position.lerpVectors(this.previous.position, this.current.position, alpha);
-    this.rig.motionRoot.quaternion.slerpQuaternions(this.previous.rotation, this.current.rotation, alpha);
-    this.rig.bone('hips').position.lerpVectors(this.previous.hips, this.current.hips, alpha);
-    for (const [name, rotation] of this.current.rotations) this.rig.bone(name).quaternion.slerpQuaternions(this.previous.rotations.get(name)!, rotation, alpha);
-    this.rig.updateWorld();
-    this.renderApplied = true;
+  private readonly influence: Record<LimbId, number> = { leftLeg: 1, rightLeg: 1, leftArm: 1, rightArm: 1 };
+
+  updateRenderPose(): void {
+    this.renderPose.interpolate(this.prevPose, this.pose, this.alpha);
+    computeWorldPose(this.renderPose, this.renderWorld);
   }
 
-  private enforceContactReach(): void {
-    this.contactOffset.multiplyScalar(Math.exp(-5 * FIXED_STEP));
-    this.correctionVector.copy(this.contactOffset).applyQuaternion(this.orientation.copy(this.gait.rotation).invert());
-    this.rig.bone('hips').position.add(this.correctionVector);
-    this.rig.updateWorld();
-    for (let iteration = 0; iteration < 4; iteration++) {
-      for (const limb of ['leftFoot', 'rightFoot'] as const) {
-        const goal = this.composer.limbs.get(limb);
-        if (!goal?.hard) continue;
-        const chain = this.rig.chains[limb];
-        chain.upper.getWorldPosition(this.scratch);
-        this.correctionVector.subVectors(goal.position, this.scratch); this.correctionVector.y = 0;
-        const distance = this.correctionVector.length();
-        const radius = (chain.upperLength + chain.lowerLength) * 0.78;
-        if (distance <= radius) continue;
-        this.correctionVector.multiplyScalar((distance - radius) / distance);
-        this.contactOffset.add(this.correctionVector);
-        this.correctionVector.applyQuaternion(this.orientation.copy(this.gait.rotation).invert());
-        this.rig.bone('hips').position.add(this.correctionVector);
-        this.rig.updateWorld();
+  private updateBody(dt: number): void {
+    const body = this.state.body;
+    const loc = this.state.locomotion;
+    const geo = this.skeleton.proportions.foot;
+    this.massModel.computeCOM(this.world, body.com);
+    if (!body.initialized) {
+      this.prevCom.copy(body.com);
+      this.prevPelvis.copy(this.world.position[0]);
+      this.prevPelvisVel.set(0, 0, 0);
+    }
+    _v.subVectors(body.com, this.prevCom).scale(1 / dt);
+    body.comVelocity.lerp(_v, body.initialized ? Math.min(1, dt * 30) : 1);
+    this.prevCom.copy(body.com);
+
+    // Pelvis kinematics for inertial atoms.
+    body.pelvisWorld.copy(this.world.position[0]);
+    _v.subVectors(body.pelvisWorld, this.prevPelvis).scale(1 / dt);
+    _c.subVectors(_v, this.prevPelvisVel).scale(1 / dt);
+    body.pelvisAcceleration.lerp(_c, body.initialized ? Math.min(1, dt * 25) : 0);
+    body.pelvisVelocity.copy(_v);
+    this.prevPelvisVel.copy(_v);
+    this.prevPelvis.copy(body.pelvisWorld);
+
+    // Support polygon from contact corners of planted feet.
+    let n = 0;
+    body.supportCenter.set(0, 0, 0);
+    let wsum = 0;
+    for (const f of loc.feet) {
+      if (f.mode !== 'stance') continue;
+      _q.setFromYaw(f.yaw);
+      const zs = f.pivot === 'heel' ? [-geo.heelBack, -geo.heelBack * 0.4] : f.pivot === 'ball' ? [geo.ballForward * 0.85, geo.toeForward] : [-geo.heelBack, geo.toeForward];
+      for (const z of zs) {
+        for (const x of [-geo.halfWidth, geo.halfWidth]) {
+          if (n >= SUPPORT_SCRATCH.length) break;
+          SUPPORT_SCRATCH[n++].set(x, 0, z).applyQuat(_q).add(f.anchor);
+        }
       }
+      const zc = f.pivot === 'heel' ? -geo.heelBack * 0.7 : f.pivot === 'ball' ? geo.ballForward : (geo.toeForward - geo.heelBack) * 0.3;
+      _c.set(0, 0, zc).applyQuat(_q).add(f.anchor);
+      body.supportCenter.addScaled(_c, f.supportWeight);
+      wsum += f.supportWeight;
     }
-    let correction = 0;
-    for (const limb of ['leftFoot', 'rightFoot'] as const) {
-      const goal = this.composer.limbs.get(limb);
-      if (!goal?.hard) continue;
-      const chain = this.rig.chains[limb];
-      chain.upper.getWorldPosition(this.scratch);
-      const horizontalSq = (this.scratch.x - goal.position.x) ** 2 + (this.scratch.z - goal.position.z) ** 2;
-      const maxLength = (chain.upperLength + chain.lowerLength) * 0.997;
-      const maxHeight = Math.sqrt(Math.max(0.005, maxLength * maxLength - horizontalSq));
-      correction = Math.min(correction, maxHeight - (this.scratch.y - goal.position.y));
-    }
-    if (correction < 0) {
-      this.rig.bone('hips').position.y += correction;
-      this.rig.updateWorld();
-    }
+    if (wsum > 0) body.supportCenter.scale(1 / wsum);
+    else body.supportCenter.set(body.com.x, 0, body.com.z);
+    convexHullXZ(SUPPORT_SCRATCH, n, body.supportPolygon);
+    const omega = lipmOmega(this.physics.gravity, body.com.y - this.terrain.heightAt(body.com.x, body.com.z));
+    capturePoint(body.com, body.comVelocity, omega, body.capturePoint);
+    _c.set(body.com.x, 0, body.com.z);
+    body.balanceMargin = signedDistanceToPolygonXZ(_c, body.supportPolygon);
+    body.captureMargin = signedDistanceToPolygonXZ(body.capturePoint, body.supportPolygon);
+
+    // Exertion: builds with running speed, decays slowly.
+    const speed = this.state.root.speed;
+    const target = clamp((speed - 1.6) / 3, 0, 1) ** 1.2 + (this.state.mode === 'jumping' ? 0.3 : 0);
+    body.exertion = damp(body.exertion, clamp01(target), target > body.exertion ? 4 : 12, dt);
+    body.initialized = true;
   }
 
-  private solveLimb(limb: Limb): void {
-    const state = this.limbs[limb], chain = this.rig.chains[limb];
-    const goal = this.composer.limbs.get(limb);
-    const isLeg = limb.endsWith('Foot'), sign = limb.startsWith('left') ? 1 : -1;
-    let desiredWeight = goal ? (goal.hard ? 1 : clamp(goal.weight, 0, 1) * state.requested) : 0;
-    if (goal && isLeg && !goal.hard && goal.priority === 40) {
-      const foot = this.gait.feet[limb === 'leftFoot' ? 'left' : 'right'];
-      const landingInfluence = smoothstep((foot.swing - 0.45) / 0.4);
-      desiredWeight = Math.max(desiredWeight, landingInfluence);
-      state.influence = Math.max(state.influence, landingInfluence);
+  private updateSlip(): void {
+    const geo = this.skeleton.proportions.foot;
+    const feet = this.state.locomotion.feet;
+    let maxNow = 0;
+    for (let i = 0; i < 2; i++) {
+      const f = feet[i];
+      if (f.mode !== 'stance' || f.pinned) {
+        f.slip = 0;
+        this.diagnostics.slip[i] = 0;
+        continue;
+      }
+      const ankle = i === 0 ? this.composer.limbs.leftLeg.end : this.composer.limbs.rightLeg.end;
+      contactPointFromAnkle(this.world.position[ankle], this.world.rotation[ankle], f.lockedPivot, geo, _c);
+      // Only meaningful when the leg is IK driven.
+      const w = this.state.ikWeight[i === 0 ? 'leftLeg' : 'rightLeg'];
+      f.slip = w > 0.999 ? _c.distanceTo(f.lockedContact) : 0;
+      f.maxSlipThisStance = Math.max(f.maxSlipThisStance, f.slip);
+      this.diagnostics.slip[i] = f.slip;
+      maxNow = Math.max(maxNow, f.slip);
     }
-    state.influence = goal?.hard ? 1 : damp(state.influence, desiredWeight, 7, FIXED_STEP);
-    if (goal) {
-      if (state.acquiring) { chain.end.getWorldPosition(state.target); state.acquiring = false; }
-      if (isLeg || goal.hard) state.target.copy(goal.position);
-      else state.target.lerp(goal.position, 1 - Math.exp(-9 * FIXED_STEP));
-    } else if (state.influence < 0.001) { state.acquiring = true; state.influence = 0; }
-    state.pole.set(isLeg ? sign * 0.10 : sign * 0.60, isLeg ? 0.5 : 1.0, isLeg ? 1 : -0.4).applyQuaternion(this.gait.rotation).add(this.gait.position);
-    if (goal?.pole) state.pole.copy(goal.pole);
-    if (state.influence > 0) {
-      let orientation: Quaternion | undefined;
-      if (goal?.orientation) {
-        this.orientation.copy(goal.orientation);
-        const roll = this.composer.joints.get(limb);
-        if (roll && !goal.hard) this.orientation.multiply(roll);
-        orientation = this.orientation;
-      }
-      const result = applyTwoBoneIK(chain, state.target, state.pole, state.influence, orientation);
-      state.flexion = result.flexion;
-      chain.end.getWorldPosition(this.scratch);
-      state.error = this.scratch.distanceTo(state.target);
-      if (goal?.hard && isLeg) {
-        const anchor = this.gait.feet[limb === 'leftFoot' ? 'left' : 'right'].anchor;
-        this.contactError = Math.max(this.contactError, this.scratch.distanceTo(anchor));
-      }
-    } else { state.error = 0; state.flexion = 0; }
-    if (isLeg) {
-      chain.end.getWorldPosition(this.scratch);
-      if (this.scratch.y < this.rig.ankleHeight - 1e-6) {
-        this.scratch.y = this.rig.ankleHeight;
-        applyTwoBoneIK(chain, this.scratch, state.pole, 1);
-      }
-    }
+    this.slipWindow.push(maxNow);
+    if (this.slipWindow.length > 240) this.slipWindow.shift();
+    this.diagnostics.maxSlip = Math.max(...this.slipWindow);
+    this.diagnostics.peakSlip = Math.max(this.diagnostics.peakSlip, maxNow);
   }
 
-  private capture(snapshot: Snapshot): void {
-    snapshot.position.copy(this.rig.motionRoot.position);
-    snapshot.rotation.copy(this.rig.motionRoot.quaternion);
-    snapshot.hips.copy(this.rig.bone('hips').position);
-    for (const [name, rotation] of snapshot.rotations) rotation.copy(this.rig.bone(name).quaternion);
+  // ---------------------------------------------------------------------------
+  // High-level API (level 3). None of these touch bones.
+  // ---------------------------------------------------------------------------
+
+  /** Desired planar velocity in world space (m/s). */
+  setDesiredVelocity(v: Readonly<Vec3>): this {
+    this.intent.desiredVelocity.set(v.x, 0, v.z);
+    this.intent.moveTarget = null;
+    return this;
   }
-  private copySnapshot(from: Snapshot, to: Snapshot): void {
-    to.position.copy(from.position); to.rotation.copy(from.rotation); to.hips.copy(from.hips);
-    for (const [name, rotation] of to.rotations) rotation.copy(from.rotations.get(name)!);
+
+  /** Desired speed along the current movement direction. */
+  setDesiredSpeed(speed: number): this {
+    const d = this.intent.desiredVelocity;
+    const len = d.length();
+    if (len > 1e-6) d.scale(speed / len);
+    else d.set(Math.sin(this.state.root.yaw) * speed, 0, Math.cos(this.state.root.yaw) * speed);
+    this.intent.moveTarget = null;
+    return this;
   }
-  private restore(): void {
-    if (!this.renderApplied) return;
-    this.rig.motionRoot.position.copy(this.current.position);
-    this.rig.motionRoot.quaternion.copy(this.current.rotation);
-    this.rig.bone('hips').position.copy(this.current.hips);
-    for (const [name, rotation] of this.current.rotations) this.rig.bone(name).quaternion.copy(rotation);
-    this.rig.updateWorld();
-    this.renderApplied = false;
+
+  /** Movement direction as a world yaw (radians), keeping the speed. */
+  setMovementDirection(yaw: number): this {
+    const s = this.intent.desiredVelocity.length();
+    this.intent.desiredVelocity.set(Math.sin(yaw) * s, 0, Math.cos(yaw) * s);
+    this.intent.moveTarget = null;
+    return this;
+  }
+
+  /** Face a fixed yaw (strafe/back-step), or null to face the travel direction. */
+  setFacing(yaw: number | null): this {
+    this.intent.facingYaw = yaw;
+    return this;
+  }
+
+  moveTo(target: Readonly<Vec3>, speed = 1.2, finalFacing: number | null = null): this {
+    this.intent.moveTarget = new Vec3(target.x, 0, target.z);
+    this.intent.moveSpeed = speed;
+    this.intent.moveTargetRadius = 0.15;
+    this.intent.facingYaw = finalFacing;
+    this.intent.desiredVelocity.set(0, 0, 0);
+    return this;
+  }
+
+  setStyle(style: Partial<StyleParams>): this {
+    Object.assign(this.style, style);
+    return this;
+  }
+
+  lookAt(target: Readonly<Vec3> | null): this {
+    if (!target) this.intent.lookTarget = null;
+    else if (this.intent.lookTarget) this.intent.lookTarget.copy(target);
+    else this.intent.lookTarget = new Vec3().copy(target);
+    return this;
+  }
+
+  /** User IK influence per limb (0 = FK, 1 = IK where a goal exists). */
+  setIKWeight(limb: LimbId | EffectorId, weight: number): this {
+    const id: LimbId = limb === 'leftHand' ? 'leftArm' : limb === 'rightHand' ? 'rightArm' : limb === 'leftFoot' ? 'leftLeg' : limb === 'rightFoot' ? 'rightLeg' : limb;
+    this.intent.ikInfluence[id] = clamp01(weight);
+    return this;
+  }
+
+  atom(id: string): MotionAtom {
+    const a = this.atoms.find((x) => x.id === id);
+    if (!a) throw new Error(`unknown atom ${id}`);
+    return a;
+  }
+
+  setAtomWeight(id: string, weight: number): this {
+    this.atom(id).weight = Math.max(0, weight);
+    return this;
+  }
+
+  setAtomEnabled(id: string, enabled: boolean): this {
+    this.atom(id).enabled = enabled;
+    return this;
+  }
+
+  setAtomParam(id: string, key: string, value: number): this {
+    this.atom(id).setParam(key, value);
+    return this;
+  }
+
+  /** Reach for a world target with a hand (FK→IK), or release (IK→FK). */
+  reach(hand: 'leftHand' | 'rightHand', target: Readonly<Vec3> | null, duration = 0.8): this {
+    const g = this.intent.reach[hand];
+    if (target) {
+      g.target.copy(target);
+      g.active = true;
+      g.duration = duration;
+    } else g.active = false;
+    return this;
+  }
+
+  /** Persistently anchor an effector at a world point, or release it. */
+  anchor(effector: EffectorId, target: Readonly<Vec3> | null): this {
+    this.intent.anchors[effector] = target ? new Vec3().copy(target) : null;
+    return this;
+  }
+
+  sit(seat: Seat): this {
+    this.intent.sitRequest = seat;
+    return this;
+  }
+
+  standUp(): this {
+    this.intent.standRequest = true;
+    return this;
+  }
+
+  jump(): this {
+    this.intent.jumpRequest = 1;
+    return this;
+  }
+
+  /** Apply a horizontal velocity impulse (m/s) to the body. */
+  push(dv: Readonly<Vec3>): this {
+    this.intent.pendingImpulse.add(dv);
+    return this;
+  }
+
+  resetSlipStats(): void {
+    this.slipWindow = [];
+    this.diagnostics.maxSlip = 0;
+    this.diagnostics.peakSlip = 0;
   }
 }

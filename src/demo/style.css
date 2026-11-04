@@ -340,3 +340,6 @@ input[type="range"]:disabled { cursor: default; opacity: .45; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+.walk-reference-toggle { position: absolute; top: 42px; left: 20px; z-index: 4; background: #243033; color: #ecc39f; border: 1px solid #64716a; border-radius: 4px; padding: 8px 12px; cursor: pointer; font-size: 11px; }
+.walk-reference-toggle:focus-visible { outline: 2px solid #c1ef79; }

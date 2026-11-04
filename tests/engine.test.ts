@@ -357,11 +357,16 @@ describe('world-locked locomotion contacts', () => {
           const landed = character.gait.events.some(event => event.side === side && event.type === 'land');
           if (foot.contact) {
             contacts++;
-            const error = world(character.rig, `${side}Foot`).distanceTo(foot.anchor);
+            const error = world(character.rig, `${side}Foot`).distanceTo(foot.target);
             actualError = Math.max(actualError, error);
             maxError = Math.max(maxError, error);
             if (previous[side].contact && !landed) maxAnchorDrift = Math.max(maxAnchorDrift, foot.anchor.distanceTo(previous[side].anchor));
-            expectVector(foot.target, foot.anchor);
+            // A fixed ground pivot permits ankle motion during heel/toe roll.
+            const rotation = foot.orientation.clone().premultiply(foot.landingOrientation.clone().invert());
+            const pivot = new Vector3(0, -character.rig.ankleHeight, (rotation.x > 0 ? 0.175 : -0.065) * character.rig.ankleHeight / 0.085);
+            const ground = pivot.clone().applyQuaternion(foot.orientation).add(foot.target);
+            const expectedGround = pivot.applyQuaternion(foot.landingOrientation).add(foot.anchor);
+            expectVector(ground, expectedGround);
             expect(character.composer.limbs.get(`${side}Foot`)!.hard).toBe(true);
             expect(character.limbs[`${side}Foot`].influence).toBe(1);
           }

@@ -52,46 +52,68 @@ function limbGoal(output: MotionContribution, limb: Limb, position: Vector3, ori
 
 export function createAtoms(): MotionAtom[] {
   const sway = new Spring(), lean = new Spring();
+  const roll = new Quaternion(), pitchAxis = new Vector3(1, 0, 0);
+  const rollOffset = new Vector3();
   const local = new Vector3(), gaze = new Vector3(), inverse = new Quaternion();
   let gazeYaw = 0, gazePitch = 0, gazeInfluence = 0;
   let supportHeight: number | null = null;
   return [
-    new Atom('footContact', 'Foot contact', 'Preserve the world anchor throughout stance; hard contact wins over free-limb IK.', ['legs'], 'CONTACT', PRIORITY.contact, true, (context, _dt, output) => {
+    new Atom('footContact', 'Foot contact', 'Roll the ankle around fixed heel/toe ground pivots; hard contact wins over free-limb IK.', ['legs'], 'CONTACT', PRIORITY.contact, true, (context, _dt, output) => {
       for (const side of ['left', 'right'] as const) {
         const foot = context.gait.feet[side];
-        if (foot.contact) limbGoal(output, `${side}Foot`, foot.anchor, foot.orientation, PRIORITY.contact, true);
+        if (foot.contact) {
+          // The ground pivot stays fixed while the ankle rolls over heel/toe.
+          const stance = foot.phase / foot.duty;
+          const activity = context.gait.gait.activity * (1 - context.gait.gait.run);
+          const pitch = (-0.22 * (1 - smootherstep(stance / 0.16))
+            + 0.42 * smootherstep((stance - 0.68) / 0.32)) * activity;
+          const toe = pitch > 0;
+          const scale = context.rig.ankleHeight / 0.085;
+          local.set(0, -context.rig.ankleHeight, (toe ? 0.175 : -0.065) * scale);
+          foot.orientation.copy(foot.landingOrientation).multiply(roll.setFromAxisAngle(pitchAxis, pitch));
+          foot.target.copy(local).applyQuaternion(foot.landingOrientation).add(foot.anchor);
+          foot.target.sub(local.applyQuaternion(roll).applyQuaternion(foot.landingOrientation));
+          limbGoal(output, `${side}Foot`, foot.target, foot.orientation, PRIORITY.contact, true);
+        }
       }
     }),
     new Atom('swingFoot', 'Swing trajectory', 'Generate a quintic step trajectory with ground clearance from shared foot phase.', ['legs'], 'IK GOAL', PRIORITY.movement, true, (context, _dt, output) => {
       for (const side of ['left', 'right'] as const) {
         const foot = context.gait.feet[side];
         if (foot.contact) continue;
-        const amount = smootherstep(foot.swing);
+        const amount = smootherstep(foot.swing ** mix(1.35, 1, context.gait.gait.run));
         foot.target.lerpVectors(foot.start, foot.landing, amount);
-        foot.target.y += context.gait.gait.clearance * Math.sin(Math.PI * foot.swing) ** 2;
-        foot.orientation.slerpQuaternions(foot.startOrientation, foot.landingOrientation, amount);
+        foot.target.y += context.gait.gait.clearance * Math.sin(Math.PI * foot.swing ** 0.78) ** 2;
+        foot.orientation.slerpQuaternions(foot.startOrientation, foot.landingOrientation, smootherstep(foot.swing / 0.55));
+        const pitch = -0.22 * smootherstep((foot.swing - 0.65) / 0.35) * (1 - context.gait.gait.run);
+        foot.orientation.multiply(roll.setFromAxisAngle(pitchAxis, pitch));
+        // Meet the raised heel-strike ankle, rather than snapping up on contact.
+        local.set(0, -context.rig.ankleHeight, -0.065 * context.rig.ankleHeight / 0.085);
+        rollOffset.copy(local).sub(local.applyQuaternion(roll)).applyQuaternion(foot.landingOrientation);
+        foot.target.add(rollOffset);
         limbGoal(output, `${side}Foot`, foot.target, foot.orientation, PRIORITY.movement, false);
       }
     }),
     new Atom('weightShift', 'Weight transfer', 'Transfer pelvis toward the supporting side with a damped response.', ['pelvis'], 'COM GOAL', PRIORITY.balance, true, (context, dt, output) => {
-      const { left, right } = context.gait.feet;
-      const support = left.contact && right.contact ? 0 : left.contact ? 1 : right.contact ? -1 : 0;
-      const amount = sway.update(support * context.rig.hipWidth * 0.12 * context.gait.gait.activity, dt, context.parameters.stiffness, context.parameters.damping, context.parameters.mass / 18);
+      const support = Math.sin((context.gait.phase - 0.10) * Math.PI * 2);
+      const amount = sway.update(support * context.rig.hipWidth * 0.15 * context.gait.gait.activity, dt, context.parameters.stiffness, context.parameters.damping, context.parameters.mass / 18);
       local.set(amount, 0, 0).applyQuaternion(context.gait.rotation);
       output.pelvis.copy(local);
     }, () => sway.reset()),
     new Atom('pelvisHeight', 'Pelvis support', 'Compute pelvis height from support-leg geometry and gravity-informed flight.', ['pelvis'], 'ROOT GOAL', PRIORITY.balance, true, (context, dt, output) => {
       const { gait, rig } = context;
       const neutralHeight = rig.hipHeight - 0.035 * (rig.legLength / 0.86);
-      let height = neutralHeight;
+      const phase = (gait.phase % 0.5) * 2;
+      const load = Math.exp(-(((phase - 0.15) / 0.13) ** 2));
+      let height = neutralHeight + gait.gait.activity * (1 - gait.gait.run)
+        * rig.legLength * (0.012 * Math.cos((phase - 0.52) * Math.PI * 2) - 0.012 * load);
       for (const side of ['left', 'right'] as const) {
         const foot = gait.feet[side];
         local.set((side === 'left' ? 1 : -1) * rig.hipWidth * 0.5, 0, 0).applyQuaternion(gait.rotation).add(gait.position);
-        if (!foot.contact) local.addScaledVector(gait.velocity, (1 - foot.phase) / gait.gait.frequency);
-        const support = foot.contact ? foot.anchor : foot.landing;
+        const support = foot.target;
         const horizontal = Math.hypot(support.x - local.x, support.z - local.z);
         const reach = Math.sqrt(Math.max(0.01, (rig.legLength * 0.985) ** 2 - horizontal ** 2));
-        const preparation = foot.contact ? 1 : smootherstep((foot.swing - 0.45) / 0.4);
+        const preparation = foot.contact ? 1 : smootherstep((foot.swing - 0.55) / 0.40);
         height = Math.min(height, mix(neutralHeight, support.y + reach + 0.035 * rig.legLength / 0.86, preparation));
       }
       if (!gait.feet.left.contact && !gait.feet.right.contact) {
@@ -105,11 +127,11 @@ export function createAtoms(): MotionAtom[] {
     }, () => { supportHeight = null; }),
     new Atom('pelvisSway', 'Pelvis rotation', 'Couple pelvic yaw and roll to support transfer, independently of torso.', ['pelvis'], 'FK OFFSET', PRIORITY.secondary, true, (context, _dt, output) => {
       const wave = Math.sin(context.gait.phase * Math.PI * 2) * context.gait.gait.activity;
-      joint(output, 'hips', 0, wave * 0.055 * context.parameters.pelvisSway, wave * 0.025 * context.parameters.pelvisSway);
+      joint(output, 'hips', 0, Math.cos(context.gait.phase * Math.PI * 2) * context.gait.gait.activity * 0.075 * context.parameters.pelvisSway, -wave * 0.045 * context.parameters.pelvisSway);
     }),
     new Atom('torsoRotation', 'Torso counter-rotation', 'Counter pelvic angular momentum with distributed spinal rotation.', ['torso'], 'FK OFFSET', PRIORITY.secondary, true, (context, _dt, output) => {
       const wave = Math.sin(context.gait.phase * Math.PI * 2) * context.gait.gait.activity * context.parameters.torsoRotation;
-      joint(output, context.rig.bones.chest ? 'chest' : 'spine', 0, -wave * 0.095, -wave * 0.018);
+      joint(output, context.rig.bones.chest ? 'chest' : 'spine', 0, -Math.cos((context.gait.phase - 0.04) * Math.PI * 2) * context.gait.gait.activity * context.parameters.torsoRotation * 0.12, wave * 0.025);
     }),
     new Atom('armSwing', 'Reciprocal arm swing', 'Oppose the ipsilateral leg; interaction goals take precedence on that arm.', ['arms'], 'FK OFFSET', PRIORITY.secondary, true, (context, _dt, output) => {
       const activity = context.gait.gait.activity;
@@ -118,7 +140,8 @@ export function createAtoms(): MotionAtom[] {
         const sign = side === 'left' ? 1 : -1;
         const swing = Math.cos(context.gait.phase * Math.PI * 2) * sign * amplitude * activity;
         joint(output, `${side}UpperArm`, swing, 0, sign * 0.065);
-        joint(output, `${side}LowerArm`, -0.12 - context.gait.gait.run * 0.75 - Math.max(0, -swing) * 0.2, 0, 0);
+        joint(output, `${side}LowerArm`, -0.20 - context.gait.gait.run * 0.75 - Math.max(0, swing) * 0.65, 0, 0);
+        joint(output, `${side}Hand`, 0.03 * Math.sin((context.gait.phase - 0.10) * Math.PI * 2) * sign * activity, 0, sign * 0.025);
       }
     }),
     new Atom('legSwingFK', 'Leg swing FK', 'Generate a phase-coordinated free-leg posture so FK and task-space stepping share the same intent.', ['legs'], 'FK POSTURE', PRIORITY.movement + 1, true, (context, _dt, output) => {
@@ -178,7 +201,7 @@ export function createAtoms(): MotionAtom[] {
     new Atom('footRoll', 'Swing foot roll', 'Procedural toe clearance and heel preparation. Stance anchors remain authoritative.', ['legs'], 'ORIENTATION', PRIORITY.secondary, true, (context, _dt, output) => {
       for (const side of ['left', 'right'] as const) {
         const foot = context.gait.feet[side];
-        if (!foot.contact) joint(output, `${side}Foot`, Math.sin(foot.swing * Math.PI * 2) * 0.18, 0, 0);
+        if (!foot.contact) joint(output, `${side}Foot`, Math.sin(foot.swing * Math.PI) * 0.06, 0, 0);
       }
     }),
   ];

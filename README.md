@@ -1,6 +1,6 @@
 # ATOMIC — Procedural Human Motion Laboratory
 
-A working TypeScript / Three.js laboratory where locomotion, gaze, breathing and reaching emerge from small procedural rules. **No animation clips, prerecorded poses, motion capture, keyframe playback, backend or ML.**
+A working TypeScript / Three.js laboratory where locomotion, gaze, breathing and reaching emerge from small procedural rules. **The character is generated procedurally: no prerecorded poses or clip playback drive it.** An optional CMU motion-capture skeleton provides a real walking reference alongside it. No backend or ML.
 
 ## Run locally
 
@@ -98,10 +98,22 @@ Tests cover known FK endpoints; reachable, singular and unreachable IK; flexion 
 - This is a **kinematic, physically motivated prototype**, not a rigid-body simulation or a guarantee of human-quality motion. No force/torque solve, collisions, self-collision, terrain adaptation or dynamic balance optimization.
 - Running uses duty-factor flight and a small gravity-informed arc, not ballistic root dynamics. Body mass affects secondary spring response, not a complete mass/inertia matrix.
 - Contact feasibility can raise actual cadence above the requested cadence multiplier. An active swing also imposes a proportion-scaled minimum duration, preventing a later cadence increase from compressing its trajectory. Pelvis reach projection compensates for support geometry; these are kinematic feasibility rules, not force-based balance.
-- Foot roll currently articulates the free foot. True heel-to-toe stance pivots, toe push-off, terrain normals and friction constraints are not implemented; stance uses a flat sole/virtual ankle anchor.
+- Foot roll uses geometric heel/toe stance pivots and swing orientation. Physical toe joints, terrain normals, friction and force-driven push-off are not implemented. Pivot dimensions scale from ankle height; custom foot geometry may need adapter-specific dimensions.
 - Anatomical constraints cover limb flexion, reach and bounded gaze/posture generators. They are not a complete 3D joint-cone/twist-limit or self-collision system.
 - Atom contributions and composed vectors/quaternions reuse pools after warmup. Some bookkeeping and render/debug paths still allocate temporary objects. This is an inspectable single-character prototype, not a benchmarked crowd runtime.
 - VRM retargeting has the preview limits described above. Arbitrary GLB mapping UI is not implemented.
 - Sitting/standing, jumping/landing, multi-contact object manipulation, finger grasping and facial expression are **planned extensions**, not superficial demo modes. They should reuse the same goals, contacts, atoms and solvers.
 
 Source is intended to be useful independently of the demo. Improve motion credibility and constraint tests before adding behavior count.
+
+## Natural walk comparison
+
+Click **Compare CMU walk** in the viewport for a phase-synchronized amber skeleton from CMU subject 35, motion 01. The ivory character still uses procedural rules. The reference is leg-length normalized and displayed beside the character, with its horizontal root travel removed. Pause and single-step to compare poses. Its cycle is retimed to the procedural cadence; compare the measured natural cadences separately in [the iteration report](docs/WALK-ITERATION.md).
+
+The revised gait adds heel strike and toe-off around fixed ground pivots, earlier swing clearance with later forward extension, soft terminal-swing knees, smooth weight transfer, pelvic/torso counter-rotation and elbow/wrist follow-through. Ankle motion during stance is intentional foot roll; contact error now measures the solved ankle against its rolling target. The ground pivot itself remains fixed.
+
+Data provenance and usage rights are in [public/reference](public/reference/README.md). Reproduce the measured comparison with:
+
+```sh
+WALK_REPORT=docs/walk-comparison.json npx vitest run tests/walk-quality.test.ts
+```

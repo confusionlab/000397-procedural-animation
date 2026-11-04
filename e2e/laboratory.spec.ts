@@ -153,3 +153,21 @@ test('works on a phone viewport without horizontal overflow', async ({ page }) =
   expect(overflow).toBe(false);
   await expect(page.getByTestId('scene-canvas')).toBeVisible();
 });
+
+test('compares actual CMU capture without changing the paused procedural pose', async ({ page }) => {
+  await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
+  const pose = () => page.evaluate(() => [...window.__ATOMIC__.character.rig.rest.keys()].map(name => window.__ATOMIC__.character.rig.bone(name).quaternion.toArray()));
+  const before = await pose();
+  const compare = page.locator('.walk-reference-toggle');
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-pressed', 'true');
+  const reference = await page.evaluate(() => {
+    const display = window.__ATOMIC__.laboratory.scene.getObjectByName('CMU35-01-reference');
+    return { visible: display?.visible, pieces: display?.children.length };
+  });
+  expect(reference.visible).toBe(true);
+  expect(reference.pieces).toBeGreaterThan(25);
+  expect(await pose()).toEqual(before);
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-pressed', 'false');
+});

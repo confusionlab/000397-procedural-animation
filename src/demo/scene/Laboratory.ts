@@ -11,6 +11,7 @@ import type { ProceduralCharacter } from '../../engine/Character';
 import type { Limb } from '../../engine/rig/RigAdapter';
 import type { VRMCharacter } from '../../engine/rig/vrm';
 import type { DemoControls } from '../controls';
+import { WalkReference } from './WalkReference';
 import { Mannequin } from '../character/Mannequin';
 
 export class Laboratory {
@@ -38,6 +39,8 @@ export class Laboratory {
   private readonly offset = new Vector3();
   private readonly scratch = new Vector3();
   private imported?: VRMCharacter;
+  private reference?: WalkReference;
+  private comparing = false;
   private disposed = false;
   private readonly resizeObserver: ResizeObserver;
 
@@ -60,6 +63,26 @@ export class Laboratory {
     this.orbit.minDistance = 2.2; this.orbit.maxDistance = 14;
     this.orbit.maxPolarAngle = Math.PI * 0.49;
     this.home();
+    const compare = document.createElement('button');
+    compare.type = 'button'; compare.className = 'walk-reference-toggle';
+    compare.textContent = 'Compare CMU walk'; compare.setAttribute('aria-pressed', 'false');
+    ui.viewport.append(compare);
+    compare.addEventListener('click', async () => {
+      compare.disabled = true;
+      try {
+        if (!this.reference) {
+          this.reference = await WalkReference.load(character.rig.legLength);
+          if (this.disposed) { this.reference.dispose(); return; }
+          this.scene.add(this.reference.display);
+        }
+        this.comparing = !this.comparing;
+        this.reference.display.visible = this.comparing;
+        compare.setAttribute('aria-pressed', String(this.comparing));
+        compare.textContent = this.comparing ? 'CMU 35/01 · amber / procedural · ivory' : 'Compare CMU walk';
+        this.home();
+      } catch (error) { ui.setMessage(String(error), true); }
+      finally { compare.disabled = false; }
+    });
     this.scene.add(new HemisphereLight('#e0e9f3', '#2e383e', 1.7), new AmbientLight('#a4b8c0', 0.45));
     const key = new DirectionalLight('#fff1d6', 3.5);
     key.position.set(3, 6, 4); key.castShadow = true;
@@ -148,7 +171,11 @@ export class Laboratory {
     const position = this.character.gait.position;
     this.orbit?.target.copy(position).add(new Vector3(0, 0.85, 0));
     this.camera.position.copy(position).add(new Vector3(2.6, 1.9, 3.8));
-    this.camera.lookAt(position.x, position.y + 0.85, position.z);
+    if (this.comparing) {
+      this.camera.position.copy(position).add(new Vector3(3.4, 1.7, 4.7));
+      this.orbit.target.x -= 0.5;
+    }
+    this.camera.lookAt(this.orbit.target);
   }
 
   async importVRM(file: File): Promise<void> {
@@ -217,6 +244,7 @@ export class Laboratory {
     supportPoints.setXYZ(2, second.x - this.offset.x + this.scratch.x * 0.06, 0.01, second.z - this.offset.z + this.scratch.z * 0.06);
     supportPoints.setXYZ(3, first.x - this.offset.x - this.scratch.x * 0.06, 0.01, first.z - this.offset.z - this.scratch.z * 0.06);
     supportPoints.needsUpdate = true; this.support.geometry.computeBoundingSphere();
+    this.reference?.update(character);
     this.imported?.update(character.rig, dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -235,6 +263,7 @@ export class Laboratory {
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose();
       }
     });
+    this.reference?.dispose();
     this.groundTexture.dispose(); this.renderer.dispose();
   }
 }

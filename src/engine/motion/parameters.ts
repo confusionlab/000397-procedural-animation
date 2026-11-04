@@ -16,12 +16,12 @@ export interface GaitParameters { frequency: number; duty: number; clearance: nu
 
 export function mapGait(speed: number, legLength: number, style: Style, parameters: MotionParameters): GaitParameters {
   const run = smoothstep((speed / Math.sqrt(parameters.gravity * legLength) - 0.55) / 0.45);
-  const stepLength = clamp((0.22 + speed * 0.20) * legLength * parameters.stride * mix(0.85, 1.12, style.energy), 0.1, legLength * 0.9);
-  const duty = mix(0.64, 0.36, run);
+  const stepLength = clamp((0.32 + speed * 0.34) * legLength * parameters.stride * mix(0.85, 1.12, style.energy), 0.1, legLength * 0.9);
+  const duty = mix(0.60, 0.36, run);
   const frequency = Math.max(clamp(speed / (stepLength * 2), 0.45, 2.7) * parameters.cadence, speed * duty / (legLength * 0.82));
   return {
     frequency, duty, stepLength, run,
-    clearance: legLength * (0.055 + run * 0.13 + style.energy * 0.025) * mix(0.8, 1.3, style.exaggeration),
+    clearance: legLength * (0.105 + run * 0.08 + style.energy * 0.025) * mix(0.8, 1.3, style.exaggeration),
     activity: smoothstep(speed / 0.25),
   };
 }

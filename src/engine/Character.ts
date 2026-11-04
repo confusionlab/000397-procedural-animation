@@ -145,14 +145,16 @@ export class ProceduralCharacter {
         this.rig.updateWorld();
       }
     }
+    // Reserve a little terminal-swing flexion for a fully IK-driven walk.
+    // Otherwise the ankle can arrive outside reach and lock the knee before heel strike.
     let correction = 0;
     for (const limb of ['leftFoot', 'rightFoot'] as const) {
       const goal = this.composer.limbs.get(limb);
-      if (!goal?.hard) continue;
+      if (!goal || (!goal.hard && (goal.priority !== 40 || this.limbs[limb].requested < 0.999 || this.gait.gait.run > 0.1))) continue;
       const chain = this.rig.chains[limb];
       chain.upper.getWorldPosition(this.scratch);
       const horizontalSq = (this.scratch.x - goal.position.x) ** 2 + (this.scratch.z - goal.position.z) ** 2;
-      const maxLength = (chain.upperLength + chain.lowerLength) * 0.997;
+      const maxLength = (chain.upperLength + chain.lowerLength) * (goal.hard ? 0.997 : 0.9945);
       const maxHeight = Math.sqrt(Math.max(0.005, maxLength * maxLength - horizontalSq));
       correction = Math.min(correction, maxHeight - (this.scratch.y - goal.position.y));
     }
@@ -194,7 +196,7 @@ export class ProceduralCharacter {
       chain.end.getWorldPosition(this.scratch);
       state.error = this.scratch.distanceTo(state.target);
       if (goal?.hard && isLeg) {
-        const anchor = this.gait.feet[limb === 'leftFoot' ? 'left' : 'right'].anchor;
+        const anchor = goal.position;
         this.contactError = Math.max(this.contactError, this.scratch.distanceTo(anchor));
       }
     } else { state.error = 0; state.flexion = 0; }

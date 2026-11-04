@@ -88,7 +88,7 @@ export class DemoControls {
             <section class="metrics" aria-label="Live engine metrics">
               <article class="metric"><span class="metric-label">01 / VELOCITY</span><div><strong data-readout="velocity">0.00</strong><span>m/s</span></div><small>Actual world-space speed</small></article>
               <article class="metric"><span class="metric-label">02 / GAIT PHASE</span><div><strong data-testid="phase" data-readout="phase">0.000</strong><span>cycle</span></div><small data-readout="gait-label">Coordinated locomotion</small></article>
-              <article class="metric"><span class="metric-label">03 / CONTACT ERROR</span><div><strong data-testid="contact-error" data-readout="contact-error">0.00</strong><span>mm</span></div><small>Foot-to-anchor distance</small></article>
+              <article class="metric"><span class="metric-label">03 / CONTACT ERROR</span><div><strong data-testid="contact-error" data-readout="contact-error">0.00</strong><span>mm</span></div><small>Ankle-to-contact target</small></article>
               <article class="metric"><span class="metric-label">04 / SUPPORT</span><div><strong data-readout="support">2</strong><span>contacts</span></div><small data-readout="support-error">COM offset 0.0 mm</small></article>
             </section>
             <section class="transport" aria-label="Simulation playback and gait timeline">

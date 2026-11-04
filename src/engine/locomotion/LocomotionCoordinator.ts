@@ -157,7 +157,7 @@ export class LocomotionCoordinator {
     this.futureRoot.copy(this.position).addScaledVector(this.velocity, swingTime).addScaledVector(this.delta, accelerationTime * (swingTime - accelerationTime * 0.5));
     this.futureVelocity.copy(this.velocity).addScaledVector(this.delta, accelerationTime);
     this.offset.set((foot.side === 'left' ? 1 : -1) * this.rig.hipWidth * 0.56, 0, 0).applyQuaternion(this.rotation);
-    this.plannedLanding.copy(this.futureRoot).add(this.offset).addScaledVector(this.futureVelocity, stanceTime * 0.48);
+    this.plannedLanding.copy(this.futureRoot).add(this.offset).addScaledVector(this.futureVelocity, stanceTime * (0.48 - this.gait.run * 0.12));
     this.delta.subVectors(this.plannedLanding, this.futureRoot).sub(this.offset);
     const maxTravel = this.rig.legLength * Math.min(0.48, 0.66 * parameters.stride);
     if (this.delta.length() > maxTravel) this.plannedLanding.copy(this.futureRoot).add(this.offset).add(this.delta.setLength(maxTravel));

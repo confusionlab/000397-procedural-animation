@@ -12,14 +12,14 @@ import type { Limb } from '../../engine/rig/RigAdapter';
 import type { VRMCharacter } from '../../engine/rig/vrm';
 import type { DemoControls } from '../controls';
 import { WalkReference } from './WalkReference';
-import { Mannequin } from '../character/Mannequin';
+import { HumanSkin } from '../character/HumanSkin';
 
 export class Laboratory {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(34, 1, 0.05, 200);
   readonly renderer: WebGLRenderer;
   readonly orbit: OrbitControls;
-  readonly mannequin: Mannequin;
+  readonly mannequin: HumanSkin;
   readonly skeleton: SkeletonHelper;
   readonly transform: TransformControls;
   private readonly targetGroup = new Group();
@@ -41,10 +41,11 @@ export class Laboratory {
   private imported?: VRMCharacter;
   private reference?: WalkReference;
   private comparing = false;
+  private compareButton?: HTMLButtonElement;
   private disposed = false;
   private readonly resizeObserver: ResizeObserver;
 
-  constructor(readonly character: ProceduralCharacter, readonly ui: DemoControls) {
+  constructor(readonly character: ProceduralCharacter, readonly ui: DemoControls, human: HumanSkin) {
     this.scene.background = new Color('#1c2225');
     this.scene.fog = new Fog('#1c2225', 12, 34);
     this.renderer = new WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -64,8 +65,10 @@ export class Laboratory {
     this.orbit.maxPolarAngle = Math.PI * 0.49;
     this.home();
     const compare = document.createElement('button');
+    this.compareButton = compare;
+    compare.title = 'Same human mesh; captured motion is synchronized to the procedural stride phase.';
     compare.type = 'button'; compare.className = 'walk-reference-toggle';
-    compare.textContent = 'Compare CMU walk'; compare.setAttribute('aria-pressed', 'false');
+    compare.textContent = 'Compare real walk / run'; compare.setAttribute('aria-pressed', 'false');
     ui.viewport.append(compare);
     compare.addEventListener('click', async () => {
       compare.disabled = true;
@@ -78,7 +81,7 @@ export class Laboratory {
         this.comparing = !this.comparing;
         this.reference.display.visible = this.comparing;
         compare.setAttribute('aria-pressed', String(this.comparing));
-        compare.textContent = this.comparing ? 'CMU 35/01 · amber / procedural · ivory' : 'Compare CMU walk';
+        compare.textContent = this.comparing ? 'CMU capture · rust shorts / procedural · blue shorts' : 'Compare real walk / run';
         this.home();
       } catch (error) { ui.setMessage(String(error), true); }
       finally { compare.disabled = false; }
@@ -112,7 +115,7 @@ export class Laboratory {
     const origin = new Mesh(new CircleGeometry(0.015, 16), new MeshBasicMaterial({ color: '#acbd8e' }));
     origin.rotation.x = -Math.PI / 2; origin.position.y = 0.004; this.scene.add(origin);
     this.scene.add(character.rig.motionRoot);
-    this.mannequin = new Mannequin(character.rig);
+    this.mannequin = human; this.scene.add(human.root);
     this.skeleton = new SkeletonHelper(character.rig.motionRoot);
     for (const material of Array.isArray(this.skeleton.material) ? this.skeleton.material : [this.skeleton.material]) {
       material.depthTest = false; material.transparent = true;
@@ -214,7 +217,8 @@ export class Laboratory {
     if (this.transform.object && !this.transform.object.visible) this.transform.detach();
     this.transform.enabled = ui.debug.targets;
     this.skeleton.visible = ui.debug.skeleton;
-    this.mannequin.setGhost(ui.debug.skeleton);
+    this.mannequin.update(character.rig);
+    this.mannequin.setVisible(!this.imported);
     for (const bone of Object.values(character.rig.bones)) for (const child of bone.children) if (child.userData.jointAxis) child.visible = ui.debug.axes;
     for (const marker of this.contacts) {
       const foot = character.gait.feet[marker.userData.side as 'left' | 'right'];
@@ -245,6 +249,9 @@ export class Laboratory {
     supportPoints.setXYZ(3, first.x - this.offset.x - this.scratch.x * 0.06, 0.01, first.z - this.offset.z - this.scratch.z * 0.06);
     supportPoints.needsUpdate = true; this.support.geometry.computeBoundingSphere();
     this.reference?.update(character);
+    if (this.comparing && this.reference && this.compareButton) {
+      this.compareButton.textContent = `${this.reference.kind === 'run' ? 'CMU run 35/17' : 'CMU walk 35/01'} · rust / procedural · blue`;
+    }
     this.imported?.update(character.rig, dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -263,6 +270,7 @@ export class Laboratory {
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose();
       }
     });
+    this.mannequin.dispose();
     this.reference?.dispose();
     this.groundTexture.dispose(); this.renderer.dispose();
   }

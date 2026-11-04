@@ -1,6 +1,6 @@
 # ATOMIC — Procedural Human Motion Laboratory
 
-A working TypeScript / Three.js laboratory where locomotion, gaze, breathing and reaching emerge from small procedural rules. **The character is generated procedurally: no prerecorded poses or clip playback drive it.** An optional CMU motion-capture skeleton provides a real walking reference alongside it. No backend or ML.
+A working TypeScript / Three.js laboratory where locomotion, gaze, breathing and reaching emerge from small procedural rules. **The character is generated procedurally: no prerecorded poses or clip playback drive it.** An optional CMU motion-capture reference uses the same human mesh for walking and running. No backend or ML.
 
 ## Run locally
 
@@ -33,7 +33,7 @@ User leg IK weights apply to free motion. A swing foot progressively reacquires 
 
 The Rig panel accepts **self-contained local VRM 1.0** files using the official three-vrm loader and normalized bones. VRM 0.x, non-VRM glTF, external-resource references and malformed files are rejected without replacing the current mannequin. Models remain on your machine. The import code is lazy-loaded.
 
-**VRM import is a retarget visualization preview:** uniform stature fitting and rest-relative quaternion transfer do not preserve foot/hand endpoints for avatars with different limb ratios. Contact diagnostics always describe the canonical simulated skeleton, **not the imported mesh**. Avatar-side contact IK/proportion fitting is future work. The canonical engine itself is tested with several limb lengths and body proportions. No third-party avatar is bundled; importer tests use generated VRM fixtures and the actual loader, not a mocked animation engine. Artist-authored VRM appearance has not been visually certified.
+**VRM import is a retarget visualization preview:** uniform stature fitting and rest-relative quaternion transfer do not preserve foot/hand endpoints for avatars with different limb ratios. Contact diagnostics always describe the canonical simulated skeleton, **not the imported mesh**. Avatar-side contact IK/proportion fitting is future work. The engine is tested with several limb lengths and body proportions. The default [CC0 human](public/models/README.md) has a dedicated adapter that preserves solved joint endpoints; imported VRMs still use the separate preview adapter. Importer tests use generated VRM fixtures and the actual loader, not a mocked animation engine. Artist-authored VRM appearance has not been visually certified.
 
 ## Library API
 
@@ -106,14 +106,19 @@ Tests cover known FK endpoints; reachable, singular and unreachable IK; flexion 
 
 Source is intended to be useful independently of the demo. Improve motion credibility and constraint tests before adding behavior count.
 
-## Natural walk comparison
+## Human walk/run comparison
 
-Click **Compare CMU walk** in the viewport for a phase-synchronized amber skeleton from CMU subject 35, motion 01. The ivory character still uses procedural rules. The reference is leg-length normalized and displayed beside the character, with its horizontal root travel removed. Pause and single-step to compare poses. Its cycle is retimed to the procedural cadence; compare the measured natural cadences separately in [the iteration report](docs/WALK-ITERATION.md).
+Click **Compare real walk / run** in the viewport. Both figures use the same [Quaternius CC0 human mesh](public/models/README.md): **blue shorts = procedural**, **rust shorts = captured**. The comparison automatically selects **CMU 35/01 walking** or **CMU 35/17 run/jog** as the procedural gait changes. Pause and single-step to inspect poses.
 
-The revised gait adds heel strike and toe-off around fixed ground pivots, earlier swing clearance with later forward extension, soft terminal-swing knees, smooth weight transfer, pelvic/torso counter-rotation and elbow/wrist follow-through. Ankle motion during stance is intentional foot roll; contact error now measures the solved ankle against its rolling target. The ground pivot itself remains fixed.
+The reference is retargeted and synchronized to the procedural stride phase. Its root travel is removed, and it is retimed; it is not playing at its original speed. The reference switches discretely between two captured cycles, while the procedural character continuously blends its gait rules. At idle the captured actor holds its last phase. Fingers use the same relaxed display pose because CMU does not record them.
 
-Data provenance and usage rights are in [public/reference](public/reference/README.md). Reproduce the measured comparison with:
+Running uses its own cadence, shorter ground contact, longer recovery/flight, deeper recovery clearance and bent-elbow arm motion. Faster movement reduces duty factor; stride, landing placement and reach constraints remain coordinated. Walking retains double support, late toe-off, load transfer and delayed final extension. No capture poses or animation mixers drive the procedural engine.
+
+[Current comparison and iteration report](docs/LOCOMOTION-ITERATION.md) · [Measured curves](docs/locomotion-comparison.json) · [Capture provenance](public/reference/README.md)
 
 ```sh
-WALK_REPORT=docs/walk-comparison.json npx vitest run tests/walk-quality.test.ts
+GAIT_REPORT=docs/locomotion-comparison.json npx vitest run tests/locomotion-reference.test.ts
+npm run check
 ```
+
+The earlier [walk-only report](docs/WALK-ITERATION.md) and [results](docs/walk-comparison.json) describe the previous commit and remain as iteration history.

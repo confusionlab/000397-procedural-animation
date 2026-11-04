@@ -81,7 +81,7 @@ export class DemoControls {
             <section class="scene" aria-label="Interactive procedural character scene">
               <div class="viewport" data-testid="viewport" role="img" aria-label="Live 3D procedural mannequin. Drag to orbit, scroll to zoom, and drag visible hand targets to reach."></div>
               <div class="scene-top"><span class="scene-label"><i></i> LIVE SIMULATION</span><span class="scene-coordinate">Y-UP <span> / </span> METERS</span></div>
-              <div class="scene-caption"><span class="scene-index">01</span><div><strong>Canonical human</strong><span data-readout="rig-description">Coordinated rules. No animation clips.</span></div></div>
+              <div class="scene-caption"><span class="scene-index">01</span><div><strong>Procedural human</strong><span data-readout="rig-description">Blue shorts · generated live.</span></div></div>
               <div class="scene-tools"><button class="icon-button" type="button" data-action="home" title="Reset camera to home view" aria-label="Reset camera to home view">${icon('home')}</button><span class="axis-key" aria-hidden="true"><b>Y</b><span>↗</span> X <small>Z</small></span></div>
               <div class="scene-bottom"><span class="orbit-hint">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM</span><span class="scene-performance"><b data-readout="frame-ms">0.0</b> ms <i>/</i> <b data-readout="fps">0</b> fps</span></div>
             </section>

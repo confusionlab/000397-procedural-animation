@@ -140,7 +140,7 @@ test('rejects invalid VRM imports without losing the current mannequin', async (
   await page.getByLabel('Import a humanoid VRM file').setInputFiles({ name: 'invalid.vrm', mimeType: 'application/octet-stream', buffer: Buffer.from('not a VRM') });
   await expect(page.getByTestId('status')).toContainText('Import failed');
   expect(await page.evaluate(() => window.__ATOMIC__.diagnostics().finite)).toBe(true);
-  expect(await page.evaluate(() => window.__ATOMIC__.laboratory.mannequin.pieces.every(mesh => mesh.visible))).toBe(true);
+  expect(await page.evaluate(() => window.__ATOMIC__.laboratory.mannequin.root.visible)).toBe(true);
 });
 
 test('works on a phone viewport without horizontal overflow', async ({ page }) => {
@@ -166,8 +166,26 @@ test('compares actual CMU capture without changing the paused procedural pose', 
     return { visible: display?.visible, pieces: display?.children.length };
   });
   expect(reference.visible).toBe(true);
-  expect(reference.pieces).toBeGreaterThan(25);
+  expect(reference.pieces).toBeGreaterThan(0);
   expect(await pose()).toEqual(before);
   await compare.click();
   await expect(compare).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('shows two skinned humans and switches to the running capture with Run', async ({ page }) => {
+  await page.locator('.walk-reference-toggle').click();
+  await expect(page.locator('.walk-reference-toggle')).toContainText('CMU walk 35/01');
+  const skins = await page.evaluate(() => {
+    const count = (root: import('three').Object3D) => {
+      let count = 0; root.traverse(o => { if ((o as import('three').SkinnedMesh).isSkinnedMesh) count++; }); return count;
+    };
+    const lab = window.__ATOMIC__.laboratory;
+    return [count(lab.mannequin.root), count(lab.scene.getObjectByName('CMU35-01-reference')!)];
+  });
+  expect(skins[0]).toBeGreaterThan(0); expect(skins[1]).toBe(skins[0]);
+  await page.getByRole('button', { name: 'Run at 3.4 meters per second' }).click();
+  await expect(page.locator('.walk-reference-toggle')).toContainText('CMU run 35/17');
+  await expect.poll(() => page.evaluate(() => window.__ATOMIC__.character.gait.gait.duty)).toBeLessThan(.3);
+  await page.getByRole('button', { name: 'Walk at 1.2 meters per second' }).click();
+  await expect(page.locator('.walk-reference-toggle')).toContainText('CMU walk 35/01');
 });

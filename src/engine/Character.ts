@@ -44,6 +44,7 @@ export class ProceduralCharacter {
   private readonly contactOffset = new Vector3();
   private readonly correctionVector = new Vector3();
   private renderApplied = false;
+  private reachHeightOffset = 0;
 
   constructor(readonly rig: RigAdapter = createCanonicalRig()) {
     this.gait = new LocomotionCoordinator(rig, this.style, this.parameters);
@@ -124,6 +125,10 @@ export class ProceduralCharacter {
   }
 
   private enforceContactReach(): void {
+    // Recover from reach-driven compression at a bounded speed, rather than
+    // dropping the correction as soon as a swing target moves back into range.
+    this.reachHeightOffset = Math.min(0, this.reachHeightOffset + FIXED_STEP * this.rig.legLength / 0.86);
+    this.rig.bone('hips').position.y += this.reachHeightOffset;
     this.contactOffset.multiplyScalar(Math.exp(-5 * FIXED_STEP));
     this.correctionVector.copy(this.contactOffset).applyQuaternion(this.orientation.copy(this.gait.rotation).invert());
     this.rig.bone('hips').position.add(this.correctionVector);
@@ -145,20 +150,21 @@ export class ProceduralCharacter {
         this.rig.updateWorld();
       }
     }
-    // Reserve a little terminal-swing flexion for a fully IK-driven walk.
+    // Reserve reachable swing flexion, with deeper recovery flexion in running.
     // Otherwise the ankle can arrive outside reach and lock the knee before heel strike.
     let correction = 0;
     for (const limb of ['leftFoot', 'rightFoot'] as const) {
       const goal = this.composer.limbs.get(limb);
-      if (!goal || (!goal.hard && (goal.priority !== 40 || this.limbs[limb].requested < 0.999 || this.gait.gait.run > 0.1))) continue;
+      if (!goal || (!goal.hard && (goal.priority !== 40 || this.limbs[limb].requested < 0.999))) continue;
       const chain = this.rig.chains[limb];
       chain.upper.getWorldPosition(this.scratch);
       const horizontalSq = (this.scratch.x - goal.position.x) ** 2 + (this.scratch.z - goal.position.z) ** 2;
-      const maxLength = (chain.upperLength + chain.lowerLength) * (goal.hard ? 0.997 : 0.9945);
+      const maxLength = (chain.upperLength + chain.lowerLength) * (goal.hard ? 0.997 : 0.9945 - this.gait.gait.run * 0.0185);
       const maxHeight = Math.sqrt(Math.max(0.005, maxLength * maxLength - horizontalSq));
       correction = Math.min(correction, maxHeight - (this.scratch.y - goal.position.y));
     }
     if (correction < 0) {
+      this.reachHeightOffset += correction;
       this.rig.bone('hips').position.y += correction;
       this.rig.updateWorld();
     }

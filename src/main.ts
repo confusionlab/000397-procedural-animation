@@ -2,6 +2,7 @@ import { ProceduralCharacter } from './engine/Character';
 import { DemoControls } from './demo/controls';
 import { Laboratory } from './demo/scene/Laboratory';
 import './demo/style.css';
+import { HumanSkin } from './demo/character/HumanSkin';
 
 declare global {
   interface Window {
@@ -18,7 +19,12 @@ declare global {
   }
 }
 
-const character = new ProceduralCharacter();
+const human = await HumanSkin.load().catch((error: unknown) => {
+  const app = document.getElementById('app');
+  if (app) app.textContent = `Human model could not load. Reload to retry. ${String(error)}`;
+  throw error;
+});
+const character = new ProceduralCharacter(human.createDriver());
 let laboratory: Laboratory;
 const ui = new DemoControls(character, {
   reset: () => window.location.reload(),
@@ -28,7 +34,7 @@ const ui = new DemoControls(character, {
 });
 
 try {
-  laboratory = new Laboratory(character, ui);
+  laboratory = new Laboratory(character, ui, human);
   ui.setMessage('All systems ready · procedural generation only');
   let previous = performance.now();
   const render = (now: number): void => {
